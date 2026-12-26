@@ -1,0 +1,13 @@
+export * from "./session.js";
+export * from "./assistant.js";
+export { sessionObserverPlugin } from "./activity.js";
+export { shadowTriggersPlugin, patrolKey, shadowWakeEvent, runningActivities } from "./shadow-triggers.js";
+export type { Delivery } from "./queue.js";
+export { localLookup, type Lookup, type Evidence } from "./shadow.js";
+export { ShadowInbox } from "./inbox.js";
+export { recordedObservation } from "./report.js";
+export { delegation, type MessageSource, type Notification } from "./messages.js";
+export { agentInstructions, memorySkill } from "./knowledge.js";
+export { roleGuide } from "./reply.js";
+export { shadowStartupPaths } from "./daily.js";
+export { defaultDailyMemory, workerDayStart, type DailyMemorySettings } from "./memory.js";

@@ -1,0 +1,42 @@
+#prompt-settings { --pad:clamp(15px,2vw,26px) }
+#prompt-settings .page-heading a, .edit-form .page-heading a, .prompt-note a { font-size:13px; color:var(--iris); gap:5px }
+#prompt-settings .page-heading a svg, .edit-form .page-heading a svg, .prompt-note a svg { width:15px; height:15px }
+#worker-settings .wide-field > span:first-child { display:flex; justify-content:space-between }
+#worker-settings .wide-field .link { font-size:12px; gap:4px }
+#worker-settings .wide-field svg { height:14px; width:14px }
+.prompt-board { background:white; box-shadow:var(--lift); border:var(--edge); border-radius:12px; overflow:hidden }
+.prompt-pane { display:flex; flex-direction:column; padding:var(--pad); min-width:0 }
+.prompt-head, .prompt-meter, .prompt-note { display:flex; align-items:center; gap:12px }
+.prompt-head { flex-wrap:wrap; min-height:29px }
+.prompt-head h2 { font-size:17px; line-height:1.5 }
+.prompt-head .link:disabled { opacity:1; color:#97a2b5; text-decoration:none }
+.prompt-intro { font-size:13px; color:var(--sub); margin:6px 0 18px }
+.prompt-writing { display:flex; flex-direction:column; border:1px solid #d6deec; border-radius:10px; overflow:hidden; flex:1 }
+.prompt-writing:focus-within { border-color:#83a8ee; box-shadow:0 0 0 3px #eff5ff }
+.prompt-text { flex:1 0 auto; padding:15px 17px; min-height:clamp(250px,37dvh,580px); width:100%; line-height:1.85; resize:vertical; outline:none; display:block }
+.prompt-text::placeholder { color:#8795ad }
+.prompt-meter { justify-content:space-between; gap:8px; padding:7px 16px; border-top:1px solid #edf0f5; background:#fbfcfe; font-variant-numeric:tabular-nums }
+.prompt-meter .danger { color:var(--red) }
+.prompt-note { align-items:flex-start; gap:7px; margin-top:14px }
+.prompt-note svg { width:15px; height:15px; color:var(--muted); margin-top:2px }
+.prompt-caption { margin-top:13px }
+#prompt-settings .config-footer { margin-top:12px }
+@media(max-width:1000px) {
+  .prompt-text { min-height:260px }
+}
+@media(max-width:540px) {
+  #prompt-settings .page-heading { font-size:12px; gap:7px; margin-bottom:12px }
+  .prompt-head { gap:7px }
+  .prompt-head h2 { font-size:15px }
+  .prompt-head .link { font-size:12px }
+  .prompt-text { padding:12px; font-size:16px; min-height:225px; line-height:1.7 }
+  .prompt-meter { padding:6px 10px }
+  .prompt-pane { padding:12px }
+  .prompt-intro { margin-bottom:12px }
+}
+
+.role-appearance,.role-runtime { padding-bottom:18px; margin-bottom:18px; border-bottom:var(--edge) }
+.role-appearance .member-identity { margin-top:0 }
+.role-runtime .form-grid { margin:0 }
+.role-runtime select { max-width:100% }
+#prompt-settings .prompt-text { min-height:clamp(180px,27dvh,420px) }

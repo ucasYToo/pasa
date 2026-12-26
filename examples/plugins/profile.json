@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "example-reporter" },
+    { "id": "example-counter", "config": { "every": 2 } },
+    { "id": "core" },
+    { "id": "runtime-fake-echo" }
+  ]
+}

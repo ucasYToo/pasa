@@ -1,0 +1,25 @@
+{
+  "name": "@pasa/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@pasa/types": "0.1.0",
+    "@pasa/kernel": "0.1.0",
+    "@pasa/core": "0.1.0",
+    "@pasa/runtime-codex": "0.1.0",
+    "@pasa/store-sqlite": "0.1.0",
+    "@pasa/executor-local": "0.1.0",
+    "@pasa/runtime-fake-echo": "0.1.0",
+    "@pasa/runtime-fake-stream": "0.1.0",
+    "@pasa/channel-web": "0.1.0",
+    "@pasa/channels-im": "0.1.0",
+    "@pasa/runtime-claude": "0.1.0",
+    "@pasa/runtime-deepseek": "0.1.0",
+    "@pasa/shadow-goals": "0.1.0",
+    "@pasa/observer-hooks": "0.1.0",
+    "@pasa/executor-workers": "0.1.0",
+    "semver": "7.7.4"
+  }
+}

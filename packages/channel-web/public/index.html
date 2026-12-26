@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pasa · 概览</title>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/memory.css">
+  <link rel="stylesheet" href="/panels.css">
+  <link rel="stylesheet" href="/schedules.css">
+  <link rel="stylesheet" href="/prompts.css">
+  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/crew.css">
+  <link rel="stylesheet" href="/club.css">
+  <link rel="stylesheet" href="/club-trace.css">
+  <link rel="stylesheet" href="/club-views.css">
+  <link rel="stylesheet" href="/shadow-chat.css">
+  <link rel="stylesheet" href="/channels.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg id="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-debug" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/></symbol>
+    <symbol id="i-brand" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M4 26V14A12 12 0 1 1 16 26h-1a3.2 3.2 0 1 1 0-6.4h1a5.6 5.6 0 1 0-5.6-5.6v12A3.2 3.2 0 0 1 4 26Z"/><circle cx="16" cy="14" r="3" stroke="none" fill="currentColor"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M7 6h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4ZM9 12v2m6-2v2M12 6V2M1 12v2m22-2v2"/></symbol>
+    <symbol id="i-stellar" viewBox="0 0 24 24"><path d="M10 3c1 6 2 9 8 10-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-4 8-10Zm9-1v6m-3-3h6"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 16 17 3a1 1 0 0 1 2 0l2 2a1 1 0 0 1 0 2L8 20l-5 1Zm10-10 4 4"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="m3 6 5 5 4-7 4 7 5-5-2 11H5ZM6 20h12"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 20v-6m6 6V4m6 16V10m6 10V7"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 17 3 21v-9a9 8.5 0 0 1 18 0c0 6-7 10-13 6Z"/><path d="M8 10h8m-8 4h5"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><path d="m3 6 1.7 1.7L8 4m-5 9 1.7 1.7L8 11m3-5h10m-10 7h10M4 20h17"/></symbol>
+    <symbol id="i-goals" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.8"/><path d="M12 12h.01" stroke-width="3"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4Zm0 5 9 4 9-4M3 17l9 4 9-4"/></symbol>
+    <symbol id="i-traces" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>
+    <symbol id="i-plugins" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 3v7M14 6.5h7"/></symbol>
+    <symbol id="i-runtime" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-worker" viewBox="0 0 24 24"><path d="m3 12 18-9-7 18-3-7Zm8 2L21 3"/></symbol>
+    <symbol id="i-shadow" viewBox="0 0 24 24"><path d="M19 12a8 8 0 1 0-7 7m6-6 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/><circle cx="11" cy="11" r="3"/></symbol>
+    <symbol id="i-local" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M9 21h6m-3 0v-3M7 9l3 2-3 2m6 0h3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6.7 5.7a8.7 8.7 0 1 0 10.6 0"/></symbol>
+    <symbol id="i-slash" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m14 7-4 10"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="20" r="2"/><path d="M6 7v10q0 3 3 3h7M6 9q0 3 3 3h7"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v8q0 3-3 3h-4v-7h-4v7H6q-3 0-3-3Z"/></symbol>
+    <symbol id="i-channels" viewBox="0 0 24 24"><path d="M4 16 2 18V8q0-4 4-4h7q4 0 4 4v2M9 13q0-3 3-3h7q3 0 3 3v8l-3-2h-7q-3 0-3-3Zm-3-5h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
+    <symbol id="i-team" viewBox="0 0 24 24"><path d="M4 6h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Zm4 0V4q0-2 2-2h4q2 0 2 2v2M2 11q10 5 20 0M12 13v2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v.1M12 11v5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.6 5M20 4v6h-6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></symbol>
+  </svg>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="brand" href="#overview" aria-label="Pasa 概览"><svg><use href="#i-brand"/></svg>Pasa</a>
+      <nav class="topnav" aria-label="主导航">
+        <a href="#overview"><svg aria-hidden="true"><use href="#i-grid"/></svg>概览</a>
+        <a href="#workers"><svg aria-hidden="true"><use href="#i-bot"/></svg>Pasa Club<span id="club-count" hidden></span></a>
+        <a href="#tasks"><svg aria-hidden="true"><use href="#i-tasks"/></svg>任务中心<span id="active-count" hidden></span></a>
+        <a href="#settings"><svg aria-hidden="true"><use href="#i-tune"/></svg>设置</a>
+      </nav>
+      <div class="health">
+        <div class="language-buttons">
+          <button id="language" type="button" lang="zh-CN" aria-label="切换到简体中文">中文</button>
+          <button id="languages" type="button" aria-label="Languages and language packs" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        </div>
+        <button id="jump" type="button" aria-label="快速查找" title="快速查找 · ⌘ K / Ctrl K"><svg><use href="#i-search"/></svg><kbd>⌘ K</kbd></button>
+        <a href="#sessions" id="connection" title="本地服务与主运行时"><i></i><span id="runtime">连接中</span></a>
+        <a href="#channels" id="im-state"><i></i><span>IM 未配置</span></a>
+        <button type="button" class="icon-button" id="stop-service" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-power"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <div id="layout">
+    <aside id="subnav" hidden></aside>
+    <main>
+      <section data-page="overview" class="dashboard"></section>
+      <section data-club-pane="chat" hidden></section>
+      <section data-page="tasks" hidden></section>
+      <section data-club-pane="sessions" class="page" hidden>
+        <div id="session-heading"></div>
+        <div id="session-state"></div>
+        <div id="pa-history" role="region" aria-label="主会话运行轨迹" hidden></div>
+        <div id="request-history" class="console-card" role="region" aria-label="完整请求" hidden></div>
+        <div id="trace-panel" class="wide"><h2>运行轨迹 · 技术事件</h2>
+          <div class="page-heading"><p>查看模型、工具和交付事件。展开运行时轮次可查看已记录的输入与输出。</p></div>
+          <form class="toolbar" id="filters">
+            <select id="trace-date" aria-label="轨迹日期"><option value="">全部日期</option></select>
+            <input type="search" name="traceId" placeholder="轨迹 ID" aria-label="轨迹 ID" list="traceIds"><datalist id="traceIds"></datalist>
+            <input type="search" name="sessionId" placeholder="会话 ID" aria-label="会话 ID" list="sessionIds"><datalist id="sessionIds"></datalist>
+            <input type="search" name="jobId" placeholder="任务编号" aria-label="任务编号" list="jobIds"><datalist id="jobIds"></datalist>
+            <input type="search" name="runtime" placeholder="运行时" aria-label="运行时" list="runtimes"><datalist id="runtimes"></datalist>
+            <button type="reset" class="secondary">清空</button>
+          </form>
+          <div class="playback">
+            <div class="trace-tools">
+              <div class="switch"><button id="timeline" aria-pressed="true"><svg><use href="#i-clock"/></svg>时间线</button><button id="tree-mode" aria-pressed="false"><svg><use href="#i-tree"/></svg>调用树</button></div>
+              <span id="trace-count" class="hint"></span>
+              <div class="grow"></div>
+              <button id="replay" class="secondary">回放</button>
+              <button id="live" class="secondary" aria-pressed="true">实时</button>
+            </div>
+            <input id="scrub" type="range" min="0" value="0" aria-label="回放进度">
+          </div>
+          <div id="trace-list"></div>
+        </div>
+
+      </section>
+      <section data-page="workers" hidden></section>
+      <section data-page="roster" class="page" hidden>
+        <div id="roster"></div>
+      </section>
+      <section data-club-pane="prompts" class="page settings" hidden>
+        <h1>启动 Prompt</h1><div id="prompt-settings"></div>
+      </section>
+      <section data-page="channels" class="page settings" hidden>
+        <h1>消息渠道</h1><div id="channel-settings"></div>
+      </section>
+      <section data-club-pane="shadow" class="page settings" hidden>
+        <h1>Shadow 策略</h1><div id="shadow-settings"></div>
+      </section>
+      <section data-club-pane="memory" class="page" hidden></section>
+      <section data-page="recall" class="page settings" hidden>
+        <h1>记忆整理</h1><div id="daily-memory-settings"></div>
+      </section>
+      <section data-page="settings" class="page" hidden>
+        <div id="pa-area"><h1>工作区与运行时</h1><div id="debug-settings" class="sheet"></div><div id="pa-settings"></div></div>
+        <div id="other-settings" hidden></div>
+      </section>
+      <section data-page="pack" class="page" hidden></section>
+        <section data-page="goals" class="page" hidden>
+          <h1>关注与研究</h1>
+          <div class="page-heading"><p>Shadow 只在关键词相关内容变化时主动提醒。</p><button class="secondary" data-command="/check">立即检查</button></div>
+          <form class="sheet" id="watch">
+            <h2>添加关注</h2>
+            <div class="fields">
+              <label>文件路径<input name="file" required pattern="\S+" placeholder="例如 release.md"></label>
+              <label>关键词<input name="keyword" required placeholder="例如 stable"></label>
+              <button class="primary">开始关注</button>
+            </div>
+            <p class="hint">仅支持工作区内不含空格的相对路径，文件需为 1 MiB 以内的 UTF-8 文本。首次读取用于比较后续变化。</p>
+          </form>
+          <h2>我的关注</h2>
+          <div id="goal-list" class="stack"></div>
+          <h2>研究记录</h2>
+          <div id="findings" class="stack"></div>
+        </section>
+        <section data-club-pane="preferences" class="page" hidden>
+          <h1>快捷偏好</h1>
+          <div class="page-heading"><p>按名称保存偏好，供 PA 在之后的对话中使用。</p></div>
+          <form class="sheet" id="remember">
+            <h2>添加或更新记忆</h2>
+            <div class="fields">
+              <label>名称<input name="key" required pattern="\S+" placeholder="例如 回复风格"></label>
+              <label>内容<input name="value" required placeholder="例如 先说结论，再解释原因"></label>
+              <button class="primary">保存记忆</button>
+            </div>
+            <p class="hint">名称不含空格。同名保存会更新原有内容，请勿填写密码、密钥等敏感信息。</p>
+          </form>
+          <h2>已保存</h2>
+          <div id="memory-list" class="stack"></div>
+        </section>
+        <section data-page="plugins" class="page" hidden>
+          <h1>运行时与插件</h1>
+          <div class="page-heading"><p>当前配置中已加载的运行时与插件。</p></div>
+          <div id="plugins-info"></div>
+        </section>
+    </main>
+  </div>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>

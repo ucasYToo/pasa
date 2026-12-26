@@ -1,0 +1,45 @@
+name: GitHub release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.created && github.repository == 'ucasYToo/pasa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and attach the exact npm archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${TAG#v}"
+          file="pasa-cli-$version.tgz"
+          ref="$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')"
+          gh api "repos/$GH_REPO/git/tags/$ref" > tag.json
+          [[ "$ref" == "$COMMIT" || "$(jq -r '.object.sha' tag.json)" == "$COMMIT" ]]
+          digest="$(jq -r '.message' tag.json | sed -n 's/^SHA256 //p')"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$digest" "$file" > SHA256SUMS
+          curl --fail --retry 4 --retry-all-errors --output "$file" "https://registry.npmjs.org/pasa-cli/-/$file"
+          sha256sum --check SHA256SUMS
+          base="https://github.com/$GH_REPO/blob/$TAG/docs"
+          cat > notes.md <<EOF
+          Pasa coordinates a primary agent, Shadow and background Workers. Follow each handoff in Pasa Club.
+
+          Install with \`npm install -g pasa-cli@$version\` and run \`pasa --demo\` for an offline trial. Requires Node.js 22.13+ and npm 10+ on macOS or Linux.
+
+          初次体验可用 \`pasa --demo\`，无需登录。使用真实 Codex 时，在独立工作目录运行 \`pasa --web\`，从概览进入对话引导。
+
+          [Release notes]($base/en/Release-Notes-$version.md) · [中文说明]($base/Release-Notes-$version.md) · [npm](https://www.npmjs.com/package/pasa-cli/v/$version)
+          EOF
+          gh release create "$TAG" "$file" SHA256SUMS --verify-tag --title "Pasa $TAG" --notes-file notes.md

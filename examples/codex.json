@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "assistant" },
+    { "id": "core" },
+    { "id": "shadow-goals", "config": { "path": ".pasa/codex-goals.sqlite" } },
+    { "id": "executor-local" },
+    { "id": "store-sqlite" },
+    { "id": "runtime-codex" }
+  ]
+}

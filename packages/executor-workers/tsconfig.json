@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../types" },
+    { "path": "../core" },
+    { "path": "../kernel" },
+    { "path": "../runtime-codex" },
+    { "path": "../runtime-claude" },
+    { "path": "../runtime-deepseek" },
+    { "path": "../runtime-fake-echo" },
+    { "path": "../runtime-fake-stream" }
+  ]
+}

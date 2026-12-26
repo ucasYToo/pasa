@@ -1,0 +1,17 @@
+{
+  "name": "@pasa/executor-local",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@pasa/types": "0.1.0",
+    "@pasa/core": "0.1.0"
+  }
+}

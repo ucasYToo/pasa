@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "assistant" },
+    { "id": "core" },
+    { "id": "store-sqlite", "config": { "path": ".pasa/team.sqlite" } },
+    { "id": "shadow-goals", "config": { "path": ".pasa/team-goals.sqlite" } },
+    { "id": "runtime-deepseek", "config": { "provider": "deepseek-account" } },
+    {
+      "id": "executor-workers",
+      "config": {
+        "defaultWorker": "general",
+        "workers": [
+          {
+            "id": "general", "name": "通用助手", "runtime": "inherit",
+            "cwd": "", "timeoutMs": 0,
+            "instructions": "负责通用分析和资料整理。先说结论，再列出证据和需要确认的问题。"
+          },
+          {
+            "id": "writer", "name": "文字编辑", "runtime": "claude",
+            "cwd": "", "timeoutMs": 0,
+            "instructions": "负责写作、改写和审校。保留原意和事实，交付可直接使用的文本。"
+          },
+          {
+            "id": "code", "name": "代码助手", "runtime": "codex",
+            "cwd": "", "timeoutMs": 0,
+            "instructions": "负责代码分析、技术问题和只读审查。说明依据、影响范围和验证办法。"
+          },
+          {
+            "id": "web", "name": "联网查询员", "runtime": "codex", "webSearch": true,
+            "cwd": "", "timeoutMs": 120000,
+            "instructions": "查询公开的实时信息，例如指定城市的天气。优先参考权威来源，核对日期、地点和单位，附来源链接。"
+          }
+        ]
+      }
+    }
+  ]
+}

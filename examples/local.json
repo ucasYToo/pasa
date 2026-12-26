@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "assistant" },
+    { "id": "core" },
+    { "id": "shadow-goals", "config": { "path": ".pasa/local-goals.sqlite" } },
+    { "id": "executor-local" },
+    { "id": "store-sqlite", "config": { "path": ".pasa/local.sqlite" } },
+    { "id": "runtime-fake-stream", "config": { "delayMs": 250 } }
+  ]
+}

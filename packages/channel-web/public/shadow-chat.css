@@ -1,0 +1,59 @@
+.shadow-chat {
+  --violet:#6951c1; display:flex; flex-direction:column; position:relative; overflow:hidden;
+  background:linear-gradient(162deg,#f9f8ff 0,white 36%); font-size:14px;
+}
+.shadow-bar,.shadow-copy summary,.shadow-meta,.shadow-note,.shadow-item,.shadow-latest { display:flex; align-items:center; gap:9px; min-width:0 }
+.shadow-bar { padding:12px var(--pad); border-bottom:1px solid #ededf8; flex:none }
+.shadow-bar>svg { width:18px; height:18px; color:var(--violet) }
+.shadow-bar .hint { padding:2px 7px; font-size:11px; color:var(--violet); background:#efebff; border-radius:6px }
+.shadow-bar button { font-size:12px }
+.shadow-log { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; padding:0 var(--pad) 22px; overscroll-behavior:contain }
+.shadow-date,.shadow-copy,.shadow-meta { font-size:12px; color:var(--muted) }
+.shadow-date { margin:17px 0; text-align:center; font-variant-numeric:tabular-nums }
+.shadow-item { align-items:flex-start; gap:12px; margin:20px 0 }
+.shadow-item.incoming { flex-direction:row-reverse }
+.shadow-item .portrait { flex:none; font-size:39px }
+.shadow-source { width:36px; height:36px; display:grid; place-items:center; border-radius:13px; background:#efeffc; color:var(--iris); flex:none }
+.shadow-source svg { width:18px; height:18px }
+.shadow-message { min-width:0; max-width:80%; display:grid; justify-items:start; gap:6px; overflow-wrap:anywhere }
+.incoming .shadow-message { justify-items:end }
+.shadow-meta { flex-wrap:wrap; row-gap:3px; min-height:22px }
+.incoming .shadow-meta { justify-content:flex-end }
+.shadow-meta strong { font-size:13px; color:var(--ink) }
+.shadow-meta .hint { font-size:12px }
+.shadow-meta a { display:flex; align-items:center; color:var(--iris); gap:4px }
+.shadow-meta a svg,.shadow-note svg,.shadow-copy summary svg,.shadow-latest svg { width:14px; height:14px; flex:none }
+.shadow-outcome { color:var(--violet); font-size:12px }
+.shadow-item.important .shadow-outcome { color:#b05c19 }
+.shadow-item[data-state=failed] .shadow-outcome { color:var(--red) }
+.shadow-item.quiet .shadow-outcome { color:var(--muted) }
+.shadow-item.quiet .portrait { font-size:29px }
+.shadow-chat .pp-bubble { display:block; white-space:pre-wrap; color:var(--ink); text-align:left; max-width:100%; line-height:1.75; margin:0; padding:0; font-size:14px; overflow-wrap:anywhere; max-height:35vh; overflow:auto; scrollbar-width:thin }
+.shadow-chat .incoming .pp-bubble { padding:10px 15px; border-radius:16px 4px 16px 16px; background:#f1efff; color:#39305e }
+.shadow-note { color:#71608e; padding:8px 12px; background:#faf7ff; border-left:2px solid #ccbcf4; line-height:1.6; white-space:pre-wrap }
+.shadow-note svg { align-self:flex-start; margin-top:4px }
+.shadow-archive { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:8px 0; padding:9px 12px; border-radius:10px; background:#f7f7fc; font-size:12px; color:var(--muted) }
+.shadow-archive strong { font-weight:550; color:var(--sub) }
+.shadow-archive a { display:flex; align-items:center; gap:4px; color:var(--iris) }
+.shadow-archive svg { width:15px; height:15px; color:var(--violet) }
+.shadow-copy { margin:14px auto; width:calc(100% - 96px); background:#f8f9fc; border-radius:9px; padding:8px 11px }
+.shadow-copy summary { cursor:pointer; list-style:none }
+.shadow-copy summary strong { font-weight:530; color:var(--sub) }
+.shadow-copy summary svg { transform:rotate(-90deg) }
+.shadow-copy[open] summary svg { transform:none }
+.shadow-copy[open] .excerpt { visibility:hidden }
+.shadow-copy .pp-bubble { margin:9px 0 3px; font-size:13px }
+.shadow-more { display:block; margin:15px auto; font-size:13px }
+.shadow-latest { position:absolute; bottom:14px; align-self:center; padding:7px 12px; color:var(--iris); border:var(--edge); border-radius:18px; box-shadow:var(--lift); background:white; font-size:12px }
+.shadow-empty { margin:auto; min-height:85%; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:13px; text-align:center }
+.shadow-empty .portrait { font-size:94px }
+.shadow-empty .hint { line-height:1.8; max-width:300px }
+@container (max-width:540px) {
+  .shadow-bar { padding:11px 15px }
+  .shadow-log { padding:0 13px 12px }
+  .shadow-item { gap:8px }
+  .shadow-item .portrait { font-size:32px }
+  .shadow-message { max-width:calc(100% - 44px) }
+  .shadow-meta { gap:3px 7px }
+  .shadow-copy { width:100% }
+}

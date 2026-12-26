@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "assistant"
+    },
+    {
+      "id": "core"
+    },
+    {
+      "id": "store-sqlite",
+      "config": {
+        "path": ".pasa/team-en.sqlite"
+      }
+    },
+    {
+      "id": "shadow-goals",
+      "config": {
+        "path": ".pasa/team-en-goals.sqlite"
+      }
+    },
+    {
+      "id": "runtime-deepseek",
+      "config": {
+        "provider": "deepseek-account"
+      }
+    },
+    {
+      "id": "executor-workers",
+      "config": {
+        "defaultWorker": "general",
+        "workers": [
+          {
+            "id": "general",
+            "name": "General assistant",
+            "runtime": "inherit",
+            "cwd": "",
+            "timeoutMs": 0,
+            "instructions": "Organize information and handle general analysis. Lead with the conclusion, then list evidence and open questions."
+          },
+          {
+            "id": "writer",
+            "name": "Editor",
+            "runtime": "claude",
+            "cwd": "",
+            "timeoutMs": 0,
+            "instructions": "Write, revise and proofread. Preserve the intended meaning and facts. Deliver text ready to use."
+          },
+          {
+            "id": "code",
+            "name": "Code reviewer",
+            "runtime": "codex",
+            "cwd": "",
+            "timeoutMs": 0,
+            "instructions": "Analyze code and technical questions. Review without editing. Describe evidence, impact and verification steps."
+          },
+          {
+            "id": "web",
+            "name": "Web researcher",
+            "runtime": "codex",
+            "webSearch": true,
+            "cwd": "",
+            "timeoutMs": 120000,
+            "instructions": "Look up current public information, such as the weather in a city. Prioritize authoritative sources, check dates, locations and units, and link to your sources."
+          }
+        ]
+      }
+    }
+  ]
+}

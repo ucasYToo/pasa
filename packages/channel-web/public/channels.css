@@ -1,0 +1,82 @@
+.im-connections { display:grid; grid-template-columns:minmax(0, 1fr); gap:18px; container-type:inline-size }
+.im-platforms { display:grid; gap:12px; grid-template-columns:repeat(4,minmax(0,1fr)) }
+.im-platform,.im-row,.im-notify,.im-bind,.im-bind-controls,.im-actions,.im-card-title {
+  display:flex; gap:12px; align-items:center; min-width:0;
+}
+.im-platform {
+  text-align:left; padding:14px 16px; border:var(--edge); border-radius:13px;
+  background:linear-gradient(150deg,#fff 58%,#f8faff);
+}
+.im-platform:hover,.im-platform[aria-pressed=true] { background:#f6f5ff; border-color:#bfb9ff }
+.im-platform>svg { color:var(--muted); width:16px; height:16px }
+.im-platform:hover>svg,.im-platform[aria-pressed=true]>svg { color:var(--iris) }
+.im-mark { display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:12px; background:#f1f4fa; color:#556482 }
+.im-mark svg { width:21px; height:21px }
+.im-mark.im-wechat { color:#09865b; background:#e6f8ee }
+.im-mark.im-telegram { color:#087fb7; background:#e5f6ff }
+.im-mark.im-feishu { color:#2765d7; background:#e9efff }
+.im-mark.im-lark { color:#6950cf; background:#eeeaff }
+.im-name,.im-notify .grow,.im-scan-info { min-width:0 }
+.im-name strong,.im-name .hint,.im-notify .hint { display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.im-card-title { padding:16px 20px; flex-wrap:wrap; border-bottom:var(--edge) }
+.im-card-title .link svg { width:15px; height:15px }
+.im-connections .sheet.im-card { padding:0 }
+.im-row {
+  padding:14px 20px; display:grid; gap:12px;
+  grid-template-columns:auto minmax(0,1fr) 100px 78px 96px; justify-items:start;
+}
+.im-row+.im-row { border-top:1px solid #edf0f7 }
+.im-row:lang(en) { grid-template-columns:auto minmax(0,1fr) 74px 124px 96px }
+.im-platform:lang(en) .hint { white-space:normal }
+.im-row .im-name { max-width:100% }
+.im-current { background:#fafaff }
+.im-scope { color:var(--sub); font-size:13px }
+.im-actions { justify-self:end; gap:17px }
+.im-actions a { font-size:13px; color:var(--iris) }
+.im-actions .danger { color:var(--red) }
+.im-notify { padding:17px 20px; gap:18px }
+.im-notify select { max-width:42%; text-overflow:ellipsis; width:280px }
+.im-notify .hint { margin-top:2px; white-space:normal }
+.im-editor:empty { display:none }
+.im-form { padding:20px; scroll-margin:12px }
+.im-form .im-card-title { padding:0 0 14px; margin-bottom:15px }
+.im-form .im-identity { margin:0 0 18px }
+.im-identity .preference { padding:0; font-size:13px }
+.im-form .im-fields .form-grid { margin-top:10px }
+.im-form .settings-note { background:#f6f8fc }
+.im-bind { gap:16px; padding:16px 18px; background:linear-gradient(135deg,#f1faf7,#f7faff); border-radius:12px; scroll-margin-bottom:18px }
+.im-scan-info { display:grid; gap:6px }
+.im-bind-controls { margin-top:6px; flex-wrap:wrap }
+.im-bind-controls input { width:128px; text-align:center; letter-spacing:3px }
+.im-qr { width:180px; max-width:100%; flex:none; padding:5px; background:white; border-radius:10px; box-shadow:0 2px 8px #3a547009 }
+.im-qr:empty { display:none }
+.im-qr canvas { display:block; width:100%; image-rendering:pixelated }
+@container (max-width:805px) {
+  .im-platforms { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@container (max-width:610px) {
+  .im-row,.im-row:lang(en) { grid-template-columns:auto minmax(0,1fr) auto; gap:5px 10px; padding:13px }
+  .im-row .im-mark { grid-column:1; grid-row:1 }
+  .im-row .im-name { grid-column:2; grid-row:1 }
+  .im-row .badge { grid-column:3; grid-row:1; justify-self:end }
+  .im-row .im-scope { grid-column:2; font-size:12px }
+  .im-row .im-actions { grid-column:3; gap:10px }
+  .im-card-title { padding:14px; gap:6px 9px }
+  .im-notify { align-items:stretch; flex-direction:column; gap:8px; padding:14px }
+  .im-notify select { max-width:100%; width:100% }
+  .im-form { padding:14px }
+  .im-form .form-grid { grid-template-columns:minmax(0,1fr) }
+  .im-platforms { gap:8px }
+  .im-platform { padding:11px; gap:8px }
+  .im-mark { width:32px; height:32px; border-radius:10px }
+  .im-mark svg { width:18px; height:18px }
+  .im-bind { flex-direction:column; align-items:stretch; padding:14px }
+  .im-qr { align-self:center }
+}
+@container (max-width:370px) {
+  .im-platform>svg { display:none }
+  .im-platform:lang(en) .hint { display:none }
+  .im-row:lang(en) { grid-template-columns:auto minmax(0,1fr) }
+  .im-row:lang(en) .badge { grid-column:2; grid-row:auto; justify-self:start }
+  .im-row:lang(en) .im-actions { grid-column:2; justify-self:start }
+}

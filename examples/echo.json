@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "core" },
+    { "id": "runtime-fake-echo" }
+  ]
+}

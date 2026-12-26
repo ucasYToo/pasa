@@ -1,0 +1,56 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/types"
+    },
+    {
+      "path": "./packages/kernel"
+    },
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/runtime-codex"
+    },
+    {
+      "path": "./packages/store-sqlite"
+    },
+    {
+      "path": "./packages/executor-local"
+    },
+    {
+      "path": "./packages/runtime-fake-echo"
+    },
+    {
+      "path": "./packages/runtime-fake-stream"
+    },
+    {
+      "path": "./packages/cli"
+    },
+    {
+      "path": "./packages/testkit"
+    },
+    {
+      "path": "./packages/channel-web"
+    },
+    {
+      "path": "./packages/channels-im"
+    },
+    {
+      "path": "./packages/runtime-claude"
+    },
+    {
+      "path": "./packages/runtime-deepseek"
+    },
+    {
+      "path": "./packages/shadow-goals"
+    },
+    {
+      "path": "./packages/observer-hooks"
+    },
+    {
+      "path": "./packages/executor-workers"
+    }
+  ]
+}

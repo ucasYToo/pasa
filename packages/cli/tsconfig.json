@@ -1,0 +1,58 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../types"
+    },
+    {
+      "path": "../kernel"
+    },
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../runtime-codex"
+    },
+    {
+      "path": "../store-sqlite"
+    },
+    {
+      "path": "../executor-local"
+    },
+    {
+      "path": "../runtime-fake-echo"
+    },
+    {
+      "path": "../runtime-fake-stream"
+    },
+    {
+      "path": "../channel-web"
+    },
+    {
+      "path": "../channels-im"
+    },
+    {
+      "path": "../runtime-claude"
+    },
+    {
+      "path": "../runtime-deepseek"
+    },
+    {
+      "path": "../shadow-goals"
+    },
+    {
+      "path": "../observer-hooks"
+    },
+    {
+      "path": "../executor-workers"
+    }
+  ]
+}

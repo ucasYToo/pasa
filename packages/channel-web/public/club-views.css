@@ -1,0 +1,196 @@
+/* Each agent shares the same panel. The pinned agents stay above the scrolling list. */
+.club-frame { --side:clamp(295px,25vw,365px) }
+.club-mast { margin:16px 19px 10px }
+.club-filters { margin-bottom:8px }
+.club-search { gap:5px; padding-left:6px }
+.club-search .club-icon { width:26px; height:27px }
+.club-pins { padding:0 11px }
+.club-pinned .club-person { display:flex; flex-direction:column; justify-content:center; align-items:stretch }
+.club-pinned .club-person-row,.club-list .club-person-row { min-height:66px; padding-block:4px }
+.club-person .club-name { width:100%; line-height:22px; justify-content:flex-start }
+.club-person .club-name>.hint:not(:last-child) { color:#636886; font-size:11px; overflow:hidden; text-overflow:ellipsis; max-width:44% }
+.club-person .club-name>strong { min-width:38px; max-width:58%; font-size:14px }
+.club-person .club-name>.hint:last-child { flex:none }
+.club-last { width:100% }
+.club-pins .club-last,.club-list .club-last { margin-top:3px }
+.club-directory-label,.club-all,.club-hit-caption,.club-hit-count,.club-query,.club-subtabs,.club-note summary,.club-day-label,
+.debug-row,.debug-title,.debug-policy,.turn-meta,.turn-label { display:flex; align-items:center; gap:8px; min-width:0 }
+.club-directory-label { border-top:var(--edge); margin:10px 6px 3px; padding:12px 3px 5px; font-weight:630; color:var(--sub); font-size:13px }
+.club-directory-label { overflow-wrap:normal }
+.club-directory-label .hint { font-size:11px; font-weight:500 }
+.club-all { font-weight:500; font-size:12px; color:var(--iris); gap:4px; overflow-wrap:anywhere }
+.club-all svg,.club-hit-count svg,.club-subtabs svg { width:14px; height:14px }
+.club-directory { padding:5px 14px }
+.club-heading .club-create { width:auto; padding:8px 12px; height:auto; color:var(--iris) }
+.club-heading .club-face { width:50px; height:49px; padding:0 }
+.club-heading .club-face .portrait { font-size:48px }
+.club-heading>.club-create:hover { background:#e3e1ff }
+.club-heading>svg { width:24px; height:24px; color:var(--iris) }
+.club-header { padding-top:12px }
+.club-tabs { gap:clamp(9px,1.85vw,28px); margin-top:5px }
+.club-tabs>a:not(.club-job) { white-space:nowrap; font-size:13px }
+.trace-recording { position:absolute; right:-5px; top:9px; height:7px; width:7px; border-radius:50%; background:#fc5e6c }
+.club-subtabs { flex-wrap:wrap; padding:13px 24px; border-bottom:var(--edge) }
+.club-subtabs a { font-size:13px; color:var(--sub); gap:3px; padding:6px 11px; border-radius:10px }
+.club-subtabs a[aria-current],.club-subtabs a:hover { color:var(--iris); background:var(--lavender) }
+.club-pane { min-height:0; min-width:0; flex:1; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; container-type:inline-size }
+.club-pane.page,.club-member-editor,.club-daily,.club-results { height:auto; padding:18px 24px 22px; background:#fafafe }
+.club-pane .prompt-text { min-height:190px; height:clamp(180px,27vh,445px) }
+.club-pane.settings>h1 { display:none }
+.club-pane .edit-form .config-footer { padding-block:12px; background:#fafafe }
+.club-pane .info-grid { grid-template-columns:repeat(2,minmax(0,1fr)); padding:15px; gap:12px 18px }
+.club-pane .page-title h1 { font-size:18px }
+.club-pane #session-heading:empty { display:none }
+.club-pane [id=pa-history] { margin-top:10px }
+.club-pane .pp-chat { --pp-pad:clamp(12px,2.2vw,30px) }
+.club-pane .pp-head { padding-block:6px; background:#fbfbff }
+.club-pane .pp-head h1 { display:none }
+.club-pane .pp-head .pp-title { min-height:30px }
+.club-pane .pp-head .pp-secondary { padding:4px 10px; font-size:12px; min-height:28px }
+.club-pane .pp-compose,.club-pane .pp-composer { border-radius:19px }
+.club-pane.mf-page { --mf-blue:var(--iris); padding:12px 19px; gap:10px }
+.club-pane .mf-heading h1 { font-size:16px }
+.club-pane .mf-board { grid-template-columns:minmax(175px,25%) minmax(0,1fr); grid-template-rows:1fr; min-height:342px }
+.club-pane .mf-caption { padding:0 3px }
+.club-member-card { max-width:740px; margin:auto; border-radius:18px; box-shadow:var(--lift); border:var(--edge); background:white }
+.club-member-card .member-identity { margin-top:0 }
+.club-member-card textarea { min-height:132px }
+.club-day-label { margin-bottom:8px; flex-wrap:wrap }
+.club-day-label svg { width:19px; height:19px; color:var(--iris) }
+.club-note { background:white; border:var(--edge); box-shadow:var(--lift); border-radius:14px; padding:15px 18px; margin:12px 0 }
+.club-note summary { cursor:pointer; list-style:none; font-size:14px; font-weight:590 }
+.club-note summary svg { width:16px; height:16px; color:var(--iris); transform:rotate(-90deg); flex:none }
+.club-note[open] summary svg { transform:none }
+.club-note p { margin:11px 0; font-size:14px; line-height:1.75; overflow-wrap:anywhere }
+.club-note a,.club-hit-count a { gap:6px; color:var(--iris); font-size:13px }
+.club-results .club-query { padding:0 12px; border:var(--edge); border-radius:12px; background:white }
+.club-query svg { width:18px; color:var(--muted) }
+.club-query input[type=search] { width:100%; background:transparent; border:0; height:44px; box-shadow:none }
+.club-hit-count { margin:18px 0 10px }
+.club-hits>a { display:block; padding:13px 15px; border-radius:13px; background:white; border:var(--edge); margin-bottom:8px }
+.club-hits>a:hover { border-color:#c4c1ff }
+.club-hit-caption { font-size:13px; color:var(--iris) }
+.club-hits p { font-size:14px; line-height:1.6; overflow-wrap:anywhere; margin-top:6px }
+@container (max-width:570px) {
+  .club-pane .mf-board { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); min-height:444px }
+  .club-pane .mf-tree { max-height:94px }
+  .club-pane .pp-message-body { max-width:calc(100% - 42px) }
+  .club-pane .pp-avatar { width:30px; height:30px }
+  .club-pane .pp-message-meta { font-size:11px; gap:5px }
+  .club-pane .pp-title { gap:6px }
+}
+@media(max-width:1080px) {
+  .club-frame { --side:273px }
+  .club-pins { padding:0 8px }
+  .club-person .club-name>.hint:not(:last-child) { max-width:34% }
+  .club-tabs { gap:12px }
+  .club-tabs>a:not(.club-job) { gap:5px }
+  .club-header { padding-inline:14px }
+  .club-pane.page,.club-member-editor,.club-daily,.club-results { padding:12px }
+  .club-subtabs { padding:10px 12px }
+}
+@media(max-width:884px) {
+  .club-frame { --side:246px }
+  .club-tabs { gap:10px }
+  .club-tabs>a:not(.club-job) svg { display:none }
+  .club-pane .pp-key,.club-pane .pp-title .pp-muted { display:none }
+}
+@media(max-width:720px) {
+  .club-pins { padding:0 11px }
+  .club-person .club-name>.hint:not(:last-child) { max-width:43% }
+  .club-identity .hint { display:block; overflow:hidden; text-overflow:ellipsis; max-width:40vw; font-size:11px }
+  .club-heading .club-face { width:42px; height:42px }
+  .club-heading .club-face .portrait { font-size:41px }
+  .club-heading .club-create { height:32px; padding:6px 9px; font-size:12px }
+  .club-header { padding:9px 10px 0 }
+  .club-tabs { margin-inline:2px; gap:9px; overflow-x:auto }
+  .club-tabs .club-job { white-space:nowrap }
+  .club-tabs .club-job svg,.club-tabs .club-job .badge { display:none }
+  .club-tabs>a:not(.club-job) { padding-inline:4px; font-size:14px }
+  .club-subtabs { padding:8px; gap:3px }
+  .club-subtabs a { font-size:12px; padding:5px 8px }
+  .club-subtabs svg { display:none }
+  .club-pane .pp-head { padding-block:4px }
+  .club-pane .pp-stage { min-height:0 }
+  .club-member-editor .member-form { padding:12px }
+  .club-note { padding:12px }
+  .club-pane.mf-page { padding:9px; gap:9px }
+  .club-pane .mf-heading .mf-muted { display:none }
+  .club-pane .info-grid { padding:12px; gap:10px }
+}
+@media(max-height:620px) {
+  .club-aside { overflow:auto }
+  .club-list { flex:none; overflow:visible }
+  .club-mast { margin-block:8px }
+}
+
+/* One instance switch, independent of the runtime form's pending changes. */
+#debug-settings { margin:14px 0 22px; padding:17px 21px }
+.debug-row { gap:14px }
+.debug-title { gap:12px }
+.debug-title h2 { font-size:16px }
+.debug-row p,.debug-policy { line-height:1.6; font-size:13px; color:var(--sub); margin-top:4px }
+.debug-mark { background:var(--lavender); color:var(--iris); padding:10px; border-radius:14px; flex:none }
+.debug-mark svg { width:23px; height:23px; display:block }
+.debug-policy { border-top:var(--edge); padding-top:11px; margin-top:12px; color:var(--muted); font-size:12px }
+.debug-policy svg { width:15px; height:15px; flex:none }
+.debug-switch { position:relative; flex:none; height:25px; width:45px; padding:0; border-radius:18px; background:#c1c7d7 }
+.debug-switch[aria-checked=true] { background:var(--iris) }
+.debug-switch i { position:absolute; width:19px; height:19px; top:3px; left:3px; border-radius:50%; background:white; box-shadow:0 2px 5px #25305926; transition:transform .15s }
+.debug-switch[aria-checked=true] i { transform:translateX(20px) }
+#debug-settings:has([aria-checked=true]) .debug-title .hint { color:var(--iris) }
+.turn-panel { border:var(--edge); border-radius:11px; font-size:13px; background:white }
+.turn-panel>summary { display:flex; gap:8px; padding:11px; align-items:center; list-style:none; cursor:pointer; color:var(--iris) }
+.turn-panel>summary::-webkit-details-marker { display:none }
+.turn-panel>summary svg { width:14px; height:14px; flex:none; transform:rotate(-90deg) }
+.turn-panel[open]>summary svg { transform:none }
+.turn-content { min-width:0; background:white; padding:14px 16px; line-height:1.6; color:var(--ink); font-size:13px; overflow-wrap:anywhere }
+.pa-detail>.turn-content { padding:5px 0 }
+.turn-meta { gap:7px 12px; flex-wrap:wrap }
+.turn-meta a,.turn-label .link,.event summary .turn-hint,.pa-line .turn-hint { color:var(--iris); font-weight:500; font-size:12px }
+.event summary .turn-hint { display:block }
+#trace-list .event { scroll-margin-top:90px }
+#trace-panel .event summary strong small.turn-hint { color:var(--iris) }
+.pa-line .turn-hint { margin-left:10px }
+.turn-part { margin:12px 0; min-width:0; overflow:hidden; border:var(--edge); border-radius:10px }
+.turn-label { padding:7px 12px; border-bottom:1px solid #ededf6; background:#fafafe }
+.turn-part pre { white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; min-width:0; width:100%; color:var(--ink); margin:0; overflow:auto; max-height:36vh; padding:12px; font:13px/1.7 ui-monospace,monospace; scrollbar-width:thin }
+.turn-part>.hint { display:block; padding:12px }
+.turn-field { padding:10px 12px; font-size:12px; color:var(--sub); border-bottom:1px solid #ededf6 }
+.turn-field.turn-message { color:var(--iris); background:#f7f7ff }
+.turn-part .turn-field pre { padding:0; margin-top:4px }
+.turn-part .turn-message pre { font-family:inherit; font-size:14px }
+.turn-part .turn-raw>summary { display:flex; gap:6px; align-items:center; list-style:none; padding:8px 12px; color:var(--iris); font-size:12px }
+.turn-raw>summary::-webkit-details-marker { display:none }
+.turn-part .turn-raw>summary svg { width:14px; height:14px; transform:rotate(-90deg) }
+.turn-part .turn-raw[open]>summary svg { transform:none }
+@media(max-width:640px) {
+  #debug-settings { padding:13px }
+  .debug-mark { display:none }
+  .debug-row { gap:6px }
+  .turn-content { padding:10px }
+  .pa-log .pa-tabs { flex-wrap:wrap }
+  .pa-event .pa-detail { padding:10px; grid-template-columns:minmax(0,1fr) }
+  .turn-part pre { padding:9px; font-size:12px }
+  .turn-label { padding:6px 9px }
+}
+
+/* Local runtimes use the Club directory and the read-only transcript layout. */
+.club-locals { padding-bottom:10px }
+.club-locals .club-person .club-name>strong { max-width:100% }
+.club-locals .club-branch .badge { font-size:10px; padding:1px 5px; max-width:47%; display:block; overflow:hidden; text-overflow:ellipsis }
+.club-local .shadow-bar { font-size:12px; color:var(--sub) }
+.club-local .shadow-bar .excerpt { min-width:0 }
+.club-local .shadow-bar .hint { margin-left:auto; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,monospace }
+.club-local .shadow-bar svg { flex:none }
+.club-local .shadow-empty a { color:var(--iris); gap:5px; padding:8px 12px; background:var(--lavender); border-radius:10px }
+.club-local .shadow-empty svg { width:16px; height:16px }
+.club-local .shadow-log { padding-bottom:28px }
+.club-local .club-trace { flex:1 }
+.club-local .ct-row summary { grid-template-columns:65px 116px minmax(0,1fr) 14px }
+.club-local .ct-body strong { overflow-wrap:anywhere }
+.club-local .ct-body p { max-height:45vh; overflow:auto; scrollbar-width:thin }
+@container club-trace (max-width:610px) {
+  .club-local .ct-row summary { grid-template-columns:62px minmax(0,1fr) 14px }
+  .club-local .ct-preview { grid-column:1/-1 }
+}
