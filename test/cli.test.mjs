@@ -62,6 +62,8 @@ test("CLI accepts a second message while work is running and resumes after proce
   assert.equal((await lines.next()).value, "PA> <system-reminder>");
   assert.match((await lines.next()).value, /^【来自.*的CLI消息】$/);
   assert.match((await lines.next()).value, /当前最新任务编号：1.*从 2/);
+  assert.match((await lines.next()).value, /^本轮可用 Worker.*"id":"default"/);
+  assert.match((await lines.next()).value, /V2 jobs.*workerId/);
   assert.equal((await lines.next()).value, "</system-reminder>");
   assert.equal((await lines.next()).value, "<user-message>still here</user-message>");
   const exited = once(child, "exit");

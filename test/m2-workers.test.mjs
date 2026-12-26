@@ -22,10 +22,12 @@ async function app(t, decisions = {}) {
   const cwd = await mkdtemp(join(await realpath(tmpdir()), "pasa-workers-"));
   const opened = [], events = [], deliveries = [], errors = [];
   const session = (id, options) => {
-    opened.push({ id, options });
+    const call = { id, options };
+    opened.push(call);
     return {
       id,
       async *send(turn, signal) {
+        call.text = turn.text;
         if (turn.text === "slow") await delay(1_000, null, { signal });
         const request = userMessage(turn.text);
         if (turn.trace.actor === "pa" && Object.hasOwn(decisions, request)) {
@@ -117,7 +119,7 @@ test("PA receives the roster and can name a non-default Worker in the final repl
   const response = await pa.chat("delegate");
   await pa.idle();
   assert.equal(response.text, "handed off");
-  assert.match(opened[0].options.instructions, /collect references/);
+  assert.match(opened[0].text, /本轮可用 Worker.*collect references/);
   const job = jobs.get(response.jobs[0].id);
   assert.equal(job.workerId, "echo");
   assert.equal(job.output, "echo: collect");

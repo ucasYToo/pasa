@@ -119,7 +119,8 @@ test("isolated Shadow opinion precedes PA decision, retaining original citations
   for (const turn of [first, decision]) {
     assert.match(turn.instructions, /PA-专用指令/);
     assert.match(turn.instructions, /<<<PASA_ACTIONS_V2>>>/);
-    assert.match(turn.instructions, /审计员/);
+    assert.doesNotMatch(turn.instructions, /审计员/);
+    assert.match(turn.text, /本轮可用 Worker.*审计员/);
     assert.match(turn.text, /PA-记忆/);
     assert.doesNotMatch(turn.instructions + turn.text, /个人助手 Pasa|Shadow-专用指令|私有笔记/);
   }

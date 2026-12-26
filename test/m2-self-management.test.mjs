@@ -48,7 +48,7 @@ if (shadow && data.request) {
     result = change({ op: "worker", id: "proof", name: "变更", instructions: "PRIVATE_OVERRIDE", runtime: "fake-echo" });
   } else if (ask === "创建一位审校。") {
     result = change({ op: "worker", id: "proof", name: "审校", instructions: "核对样本。PRIVATE_ROLE" });
-  } else if (ask === "请派审校检查数据。" && system.includes("PRIVATE_ROLE")) {
+  } else if (ask === "请派审校检查数据。" && input.includes("PRIVATE_ROLE")) {
     result = control({ jobs: [{ key: "proof-job", goal: "PRIVATE_JOB", workerId: "proof" }] });
   } else if (ask === "让影子核实报告时保留样本单位。") {
     result = change({ op: "prompt", role: "shadow", text: "保留样本单位。PRIVATE_SHADOW" });

@@ -200,11 +200,14 @@ test("role and roster updates reach subsequent turns while only foreground PA ha
   assert.equal((await pa.chat("核对报告")).jobs[0].id, "j1");
   await pa.idle();
   assert.deepEqual(turns.map(t => t.actor), ["pa", "pa", "shadow", "pa", "pa", "worker"]);
-  assert.match(turns[0].instructions, /PA-0.*Worker-0/s);
-  assert.match(turns[1].instructions, /PA-1.*Worker-1/s);
+  for (const [turn, revision] of [[turns[0], 0], [turns[1], 1], [turns[3], 1]]) {
+    assert.ok(turn.instructions.includes("PA-" + revision));
+    assert.doesNotMatch(turn.instructions, /Worker-\d/);
+    assert.ok(turn.text.includes("Worker-" + revision));
+    assert.ok(!turn.text.includes("Worker-" + (1 - revision)));
+  }
   assert.match(turns[2].instructions, /Shadow-1/);
   assert.doesNotMatch(turns[2].instructions, /PA-1|Worker-1/);
-  assert.match(turns[3].instructions, /PA-1.*Worker-1/s);
   assert.match(turns[4].instructions, /management-skill/);
   assert.doesNotMatch(JSON.stringify([turns[2], turns[3], turns[5]]), /management-skill|old-pa|old-shadow/);
   assert.equal(n, 3);
