@@ -260,7 +260,7 @@ const shell = {
   "已保存": "Saved", "运行时与插件": "Runtimes & plugins", "当前配置中已加载的运行时与插件。": "Runtimes and plugins loaded by this profile.",
 };
 
-export function initializeLanguage(hasDraft) {
+export function initializeLanguage(hasDraft, onReload) {
   document.documentElement.lang = locale;
   if (language !== "zh") {
     const walker = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
@@ -289,6 +289,7 @@ export function initializeLanguage(hasDraft) {
       localStorage.setItem(storageKey, next);
     }
     catch { alert(t("请允许浏览器使用本地存储。", "Enable local storage to save your language.")); return; }
+    onReload?.();
     location.reload();
   }
   toggle.onclick = () => change(isEnglish ? "zh" : "en");

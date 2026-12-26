@@ -1,7 +1,7 @@
 import { t, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
 import { channels, channelPeers } from "./channels.js";
-import { clubRequest, clubPath, panePath, localPath } from "./club-model.js";
+import { clubRequest, clubPath, panePath, localPath, normalizedJobId, displayId } from "./club-model.js";
 import { avatarKey, portrait } from "./crew.js";
 import { renderSchedules } from "./schedules.js";
 
@@ -264,6 +264,9 @@ function createTasks() {
   const total = muted("");
   const tabs = box("pp-tabs");
   tabs.setAttribute("aria-label", t("任务类型", "Task type"));
+  const picker = el("select", "pp-control pp-type-picker");
+  picker.setAttribute("aria-label", t("任务类型", "Task type"));
+  picker.onchange = () => { type = picker.value; filter(); };
   const filters = search(t("搜索任务、编号、运行时或工作区", "Search tasks, IDs, runtimes or workspaces"), filter);
   const state = options(t("全部状态", "All statuses"), Object.fromEntries(Object.entries(statuses).filter(([k]) => k !== "received")), filter);
   const worker = options(t("全部 Worker", "All Workers"), {}, filter);
@@ -286,6 +289,10 @@ function createTasks() {
   goal.placeholder = t("告诉主 Agent 你想完成什么，或希望哪位成员接手", "Tell PA what you need and who you’d like to handle it");
   goal.setAttribute("aria-label", t("任务内容", "Task"));
   const submit = el("button", "pp-primary", t("交给主 Agent", "Send to PA"));
+  submit.disabled = true;
+  let sending = false;
+  const checkGoal = () => { submit.disabled = sending || !goal.value.trim(); };
+  goal.oninput = checkGoal;
   const open = action(t("委托任务", "Delegate"), () => {
     form.hidden = !form.hidden;
     open.setAttribute("aria-expanded", String(!form.hidden));
@@ -300,7 +307,10 @@ function createTasks() {
     event.preventDefault();
     const value = goal.value.trim();
     if (!value || submit.disabled) return;
-    submit.disabled = true;
+    const from = location.hash;
+    sending = true;
+    checkGoal();
+    submit.textContent = t("提交中…", "Sending…");
     try {
       const choice = assignee.value ? "--worker " + assignee.value + " " : "";
       if (await ctx.send("/job " + choice + (value.startsWith("--") ? "-- " : "") + value)) {
@@ -308,17 +318,19 @@ function createTasks() {
           goal.value = "";
           form.hidden = true;
           open.setAttribute("aria-expanded", "false");
+          // Acceptance puts a message in PA's inbox. PA may clarify instead of assigning a job.
+          if (location.hash === from) ctx.openChat();
         }
-        filters.value = state.value = worker.value = sourceFilter.value = "";
-        type = "job";
-        ctx.navigate("tasks/list");
-        if (!records.hidden) filter();
       }
-    } finally { submit.disabled = false; }
+    } finally {
+      sending = false;
+      checkGoal();
+      submit.textContent = t("交给主 Agent", "Send to PA");
+    }
   };
   sendOnEnter(goal, form);
   const plans = box("pp-plans");
-  const records = box("pp-surface", tabs, toolbar, table, alternate, pages);
+  const records = box("pp-surface", tabs, picker, toolbar, table, alternate, pages);
   const planTab = Object.assign(el("a", "", icon("tune"), t("任务设置", "Schedules")), { href: "#tasks" });
   const recordTab = Object.assign(el("a", "", icon("list"), t("运行记录", "Run history")), { href: "#tasks/list" });
   const nav = el("nav", "pp-task-nav", planTab, recordTab);
@@ -333,6 +345,7 @@ function createTasks() {
     const button = action([name, text("pp-num", "")], () => { type = value; filter(); }, "pp-tab");
     button.dataset.type = value;
     tabs.append(button);
+    picker.add(new Option(name, value));
   }
   function filter() {
     page = 1;
@@ -369,7 +382,7 @@ function createTasks() {
     if (item.type === "check" && source.status === "pending") ops.append(command(t("取消核实", "Cancel check"), "/dismiss " + id));
     const stamp = el("time", "pp-time", time(item.stamp));
     stamp.title = item.type === "check" ? t("发起时间", "Started") : t("更新时间", "Updated");
-    const identity = text("pp-subline", id);
+    const identity = text("pp-subline", item.type === "job" ? displayId(id) : id);
     identity.title = id;
     const label = item.type === "trigger" && item.progress === "completed" ? t("已处理", "Handled")
       : source.report?.quiet && item.progress === "done" ? t("静默完成", "Completed silently") : undefined;
@@ -390,13 +403,16 @@ function createTasks() {
   pages.append(count, box("pp-spacer"), prev, number, next);
   function paint() {
     const query = filters.value.trim().toLowerCase();
+    const exactJob = normalizedJobId(query);
     total.textContent = "";
-    for (const b of tabs.children) {
+    picker.value = type;
+    for (const [index, b] of Array.from(tabs.children).entries()) {
       const key = b.dataset.type;
       b.setAttribute("aria-pressed", String(key === type));
       const n = key ? rows.filter(item => item.type === key).length : rows.length;
       b.lastChild.textContent = unavailable[key] ? "" : n;
       b.lastChild.hidden = !!unavailable[key];
+      picker.options[index].text = types[key] + (unavailable[key] ? "" : " · " + n);
       if (unavailable[key]) b.title = unavailable[key][1];
     }
     const closed = unavailable[type];
@@ -404,7 +420,7 @@ function createTasks() {
       const s = item.source;
       return (!type || type === item.type) && (!state.value || state.value === item.progress) &&
         (!worker.value || worker.value === s.workerId) && (!sourceFilter.value || sourceFilter.value === origin(item)) &&
-        (!query || [item.id, item.owner, item.runtime, item.title, s.workerId, s.machine, s.workspace, s.sessionId, s.traceId]
+        (exactJob ? item.type === "job" && item.id === exactJob : !query || [item.id, item.owner, item.runtime, item.title, s.workerId, s.machine, s.workspace, s.sessionId, s.traceId]
           .join(" ").toLowerCase().includes(query));
     });
     const last = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -448,7 +464,7 @@ function createTasks() {
     number.textContent = `${page} / ${last}`;
     count.textContent = t(`共 ${matches.length} 项`, "{0} total", matches.length);
   }
-  return { panel, update(context) {
+  return { panel, hasDraft: () => !!goal.value.trim(), update(context) {
     const settingsChanged = ctx?.current !== context.current || ctx?.scheduleBusy !== context.scheduleBusy
       || ctx?.loadError !== context.loadError || JSON.stringify(ctx?.data.patrol) !== JSON.stringify(context.data.patrol);
     ctx = context;
@@ -500,9 +516,11 @@ function createTasks() {
       } else if (ctx.taskId) {
         filters.value = state.value = worker.value = sourceFilter.value = "";
         type = ctx.taskId === "list" ? "" : "job";
+        const interrupted = ctx.taskId === "interrupted";
+        if (interrupted) state.value = "interrupted";
         page = 1;
         expanded = type === "job" ? rows.find(row => row.type === "job" && row.id === ctx.taskId)?.key : undefined;
-        if (type === "job" && !expanded) ctx.toast(t("找不到对应的任务记录。", "Task record not found."));
+        if (!interrupted && type === "job" && !expanded) ctx.toast(t("找不到对应的任务记录。", "Task record not found."));
       }
       paint();
       if (ctx.taskId && expanded) requestAnimationFrame(() => {
@@ -616,7 +634,7 @@ function createChat() {
   const count = muted("");
   const channel = options(t("全部渠道", "All channels"), channels, filter);
   const peer = options(t("全部对方", "All contacts"), {}, filter);
-  const query = search(t("搜索消息或轨迹 ID", "Search messages or trace IDs"), filter);
+  const query = search(t("搜索消息、任务编号或轨迹 ID", "Search messages, task IDs or trace IDs"), filter);
   const failed = el("input");
   failed.type = "checkbox";
   failed.onchange = filter;
@@ -663,7 +681,7 @@ function createChat() {
   for (const [cmd, label] of [["/job ", t("委托主 Agent 安排任务", "Ask PA to delegate a task")], ["/watch ", t("关注文件", "Watch a file")], ["/remember ", t("保存记忆", "Save to memory")], ["/jobs", t("查看任务", "View tasks")], ["/help", t("全部指令", "All commands")]]) {
     palette.append(action([el("code", "", cmd), label], () => fill(cmd), "pp-command"));
   }
-  const info = text("pp-route", t("Web · 本机", "Web · Local"));
+  const info = text("pp-route", "");
   info.title = t("筛选只影响显示。这里提交的消息始终经由 Web 发送给当前 PA。", "Filters only change what you see. Messages here always go to the current PA via Web.");
   const form = el("form", "pp-composer", input, box("pp-actions", commands, palette, undo,
     box("pp-spacer"), info, text("pp-key", t("Shift + Enter 换行", "Shift + Enter for a new line")), send));
@@ -785,9 +803,10 @@ function createChat() {
 
   function paint(force = false) {
     const searchText = query.value.trim().toLowerCase();
+    const exactJob = normalizedJobId(searchText);
     const matches = messages.filter(m => (!channel.value || channel.value === m.channel) &&
       (!peer.value || peer.value === m.peer) && (!failed.checked || m.status === "failed") &&
-      (!searchText || m.text.toLowerCase().includes(searchText) || m.traceId?.toLowerCase().includes(searchText)
+      (exactJob ? m.jobIds?.includes(exactJob) : !searchText || m.text.toLowerCase().includes(searchText) || m.traceId?.toLowerCase().includes(searchText)
         || m.jobIds?.some(id => id.toLowerCase().includes(searchText))));
     const welcomeMode = !messages.length && !isFiltered();
     if (welcomeMode) greeting.textContent = ctx.data.bootstrap !== true
@@ -840,16 +859,18 @@ function createChat() {
     latest.hidden = pinned();
   }
 
-  return { panel, update(context) {
+  return { panel, hasDraft: () => !!input.value.trim(), update(context) {
     ctx = context;
     if (ctx.draft) fill(ctx.draft);
     const aliases = channelPeers(ctx.current?.active);
+    const webPeer = ctx.data.webAccess ? t("控制台", "Console") : t("本机", "Local");
+    info.textContent = "Web · " + webPeer;
     const pa = roleAvatar(ctx.current?.active, "pa");
     if (emblem.firstChild?.dataset.avatar !== pa) emblem.replaceChildren(portrait({ avatar: pa }));
     messages = (ctx.data.messages || []).filter(m => m.role !== "worker").map(m => {
       const command = m.role === "user" && clubRequest(m.text);
       const alias = aliases.get(m.linkId);
-      const peer = m.channel === "web" && m.peer === "本机" ? t("本机", "Local") : alias?.startsWith(m.peer + " · ") ? alias : m.peer;
+      const peer = m.channel === "web" && m.peer === "本机" ? webPeer : alias?.startsWith(m.peer + " · ") ? alias : m.peer;
       const avatar = m.role === "pa" || m.role === "shadow" ? roleAvatar(ctx.current?.active, m.role) : undefined;
       return { ...m, avatar, peer, text: command ? command.text : m.text };
     });
@@ -885,10 +906,22 @@ function createChat() {
       revision = next;
       paint();
     }
+    if (ctx.chatTarget) {
+      if (isFiltered()) reset();
+      const original = ctx.chatTarget;
+      const target = original !== "latest" && messages.find(m => m.id === original.id
+        && m.channel === original.channel && m.linkId === original.linkId && m.at === original.at);
+      const node = target && nodes.get(messageKey(target))?.node;
+      if (node) {
+        node.scrollIntoView({ block: "center" });
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) node.animate?.([{ opacity: .42 }, { opacity: 1 }], 500);
+      } else latest.click();
+    }
   } };
 }
 
 let tasks, chat;
+export const hasPanelDrafts = () => !!(tasks?.hasDraft() || chat?.hasDraft());
 function mount(root, view, ctx) {
   if (view.panel.parentElement !== root) root.replaceChildren(view.panel);
   view.update(ctx);

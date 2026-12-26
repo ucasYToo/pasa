@@ -71,6 +71,11 @@
 .pp-assignment { padding:13px 18px; margin-bottom:14px }
 .pp-assignment textarea.pp-control { flex:1; min-height:62px; resize:vertical }
 .pp-tabs { display:flex; gap:24px; padding:0 20px; border-bottom:1px solid var(--pp-line); overflow-x:auto; scrollbar-width:thin; scroll-padding-inline:18px }
+.pp-type-picker { display:none }
+@media(max-width:930px) {
+  .pp-tasks .pp-tabs { display:none }
+  .pp-tasks select.pp-type-picker { display:block; width:calc(100% - 40px); max-width:none; margin:16px 20px 0; font-weight:600 }
+}
 .pp-panel .pp-tab { padding:16px 0 14px; border-radius:0; gap:6px; color:#616579; border-bottom:2px solid transparent }
 .pp-tab:hover, .pp-panel .pp-tab[aria-pressed=true] { color:var(--pp-blue) }
 .pp-panel .pp-tab[aria-pressed=true] { border-bottom-color:var(--pp-blue); font-weight:620 }
@@ -247,7 +252,11 @@
   .pp-secondary, .pp-primary { padding:6px 10px }
   .pp-assignment { flex-wrap:wrap; padding:14px }
   .pp-assignment textarea.pp-control { flex-basis:100% }
-  .pp-tabs { padding:0 14px }
+  .pp-tasks select.pp-type-picker { width:calc(100% - 26px); margin:13px 13px 0 }
+  .pp-tasks .pp-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pp-tasks .pp-toolbar .pp-search { grid-column:1/-1 }
+  .pp-tasks .pp-toolbar select { width:100%; min-width:0 }
+  .pp-assignment select { max-width:100% }
   .pp-toolbar { padding:13px; gap:9px }
   .pp-tasks .pp-toolbar .pp-search { width:100% }
   .pp-table, .pp-table tbody { display:block }

@@ -3,7 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 
 // Use a fresh loopback connection each time. node:http never follows redirects.
 async function call(port: number, instanceId?: string) {
-  const origin = "http://127.0.0.1:" + port;
+  const origin = new URL("http://127.0.0.1:" + port).origin;
   const res = await new Promise<IncomingMessage>((resolve, reject) => {
     const req = request(origin + (instanceId ? "/api/stop" : "/api/service"), {
       method: instanceId ? "POST" : "GET", agent: false, signal: AbortSignal.timeout(2_000),
@@ -27,6 +27,9 @@ async function identify(port: number): Promise<{ instanceId: string; stopping: b
   });
   if (!result) return;
   const { status, data } = result;
+  if (status === 401 || status === 403) {
+    throw new Error("Access restricted. Stop Pasa in the signed-in console or press Ctrl+C in the original terminal. 请登录控制台停止服务，或在启动终端按 Ctrl+C。");
+  }
   if (status !== 200 || data?.service !== "pasa" || typeof data.instanceId !== "string"
       || !data.instanceId || typeof data.stopping !== "boolean") {
     throw new Error(`Check port ${port} and the Pasa version. 请检查端口 ${port} 和 Pasa 版本。`);

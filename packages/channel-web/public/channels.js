@@ -1,4 +1,5 @@
 import { t, errorText } from "./i18n.js";
+import { requestId } from "./browser-id.js";
 const platforms = {
   wechat: [t("微信", "WeChat"), t("本人扫码", "Scan to connect"), "channels"],
   telegram: ["Telegram", t("机器人私聊", "Direct messages"), "worker"],
@@ -335,7 +336,7 @@ export function channelEditor(ui) {
           im.port = port;
         }
       }
-      show({ id: "im-" + crypto.randomUUID().slice(0, 8), im, label: "", isolated: false });
+      show({ id: "im-" + requestId().slice(0, 8), im, label: "", isolated: false });
     }, mark(key), div("im-name grow", el("strong", "", name), hint(note)), icon("add"));
     add.setAttribute("aria-label", t("添加 ", "Add ") + name);
     add.dataset.platform = key;

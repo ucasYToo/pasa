@@ -1,13 +1,24 @@
 {
   "name": "pasa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
-  "description": "A local personal agent with background Workers, a proactive Shadow and a shared console for chat, memory and traces.",
+  "description": "A local personal agent for Codex, Claude Code and DeepSeek Harness. Delegate background work, review traces and get results in the same chat.",
+  "keywords": [
+    "super-agent",
+    "personal-agent",
+    "multi-agent",
+    "agent-orchestration",
+    "codex",
+    "claude-code",
+    "deepseek-harness",
+    "agent-memory",
+    "execution-trace"
+  ],
   "repository": { "type": "git", "url": "git+https://github.com/ucasYToo/pasa.git" },
   "homepage": "https://github.com/ucasYToo/pasa#readme",
   "bugs": "https://github.com/ucasYToo/pasa/issues",
-  "pasaReleaseNotes": "First release with PA, Shadow, background Workers, memory, Pasa Club and a bilingual Web console.",
+  "pasaReleaseNotes": "Adds optional password login for remote consoles, faster task lookup, interrupted task review and draft protection. The console still listens on loopback by default.",
   "type": "module",
   "workspaces": [
     "packages/*"

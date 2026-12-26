@@ -1,4 +1,4 @@
-# First release checks
+# Release checks
 
 [简体中文](../Release.md) · **English**
 
@@ -20,7 +20,7 @@ npm run check:release
 3. Verify English and Chinese startup help. Check the installed demo profile before running `pasa --demo`. Start the installed Web console with `fake-echo`, an in-memory database and an ephemeral loopback port. Check the state endpoint, home page, stylesheets, scripts, all three avatar atlases and favicons. Send one list-counting task in each language and verify PA delivers both simulated results without internal envelopes or control blocks. Compare HTTP assets byte for byte with local files. Load the packaged language module and verify the English default, Chinese selection and switch back to English. Layout and browser interactions still need separate testing.
 4. Stop the temporary Web service and clean up its installation and data. Look for `Local release check passed`. The check uses synthetic profiles and needs no real model, login, IM or update source. Existing global installations and regular service ports stay untouched.
 
-To keep a local archive, run `npm run pack:local` separately and inspect the archive, for example with `tar -tzf .pasa/releases/pasa-cli-0.1.0.tgz`. Use the actual filename printed by the command. See [updates](Updates.md) for offline installation and upgrade rehearsals. Rebuild and repeat the checks after changing the version.
+To keep a local archive, run `npm run pack:local` separately and inspect the archive, for example with `tar -tzf .pasa/releases/pasa-cli-0.1.1.tgz`. Use the actual filename printed by the command. See [updates](Updates.md) for offline installation and upgrade rehearsals. Rebuild and repeat the checks after changing the version.
 
 ## From installation to first delivery
 
@@ -45,4 +45,4 @@ Use a fresh working directory and browser profile with a signed-in Codex. Follow
 
 Run `npm run check:release -- --release .pasa/releases/public` in a clean checkout to retain the verified public package. This uses `pack:release`, which omits the npm private marker and sets public access. Both builds check the MIT license, notices and package README. Inspect the archive with `npm publish <archive> --dry-run --ignore-scripts`.
 
-With explicit release authorization, publish that exact archive to npm and verify the downloaded bytes. The [GitHub release workflow](../../.github/workflows/release.yml) runs on a new stable version tag in the upstream repository. Push an annotated tag such as `v0.1.0` with a separate line containing `SHA256 ` followed by the 64 lowercase hex digits of the archive digest. The workflow checks that digest against the npm download and attaches the same file and `SHA256SUMS` to the release. It has no npm publishing credentials.
+With explicit release authorization, publish that exact archive to npm and verify the downloaded bytes. The [GitHub release workflow](../../.github/workflows/release.yml) runs on a new stable version tag in the upstream repository. Push an annotated tag such as `v0.1.1` with a separate line containing `SHA256 ` followed by the 64 lowercase hex digits of the archive digest. The workflow checks that digest against the npm download and attaches the same file and `SHA256SUMS` to the release. It has no npm publishing credentials.

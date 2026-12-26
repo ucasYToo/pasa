@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  clubTarget, dayNotes, pageSize, panePath, sessionDraft, sessionPage,
+  clubTarget, dayNotes, normalizedJobId, pageSize, panePath, sessionDraft, sessionPage, workerMatches,
   clubCommand, clubDirectory, clubSubmission, clubMembers, clubPath, clubPlan, clubRequest, clubRoute, displayId, isUnread, latestAt, readKey,
 } from "../packages/channel-web/public/club-model.js";
 
@@ -17,6 +17,35 @@ const reply = (m, text, extra = {}) => ({
   id: "out-" + m.id, traceId: m.traceId, at: m.at + 1, role: "pa", channel: "web", replyTo: m.id, text, status: "sent", ...extra,
 });
 const project = (jobs, messages = [], seen = new Set()) => clubMembers(settings, { jobs, messages }, seen);
+
+test("Club finds exact job numbers in continuations without matching other IDs or text", () => {
+  for (const id of ["#12", " j12 ", "J12"]) assert.equal(normalizedJobId(id), "j12");
+  for (const q of ["", "12", "#", "j-1", "j1 a", "memo #1"]) assert.equal(normalizedJobId(q), undefined);
+  const [member] = project([job(1, { cwd: "/work/Alpha" }), job(12, { continueFrom: "j1" }),
+    job(120, { goal: "see #12" })]);
+  const find = q => workerMatches(member, "Claude Code", q)?.map(t => t.key);
+  for (const q of ["#1", " J12 ", "目标 12", "/alpha"]) assert.deepEqual(find(q), ["j1"]);
+  assert.deepEqual(find("see #12"), ["j120"]);
+  assert.deepEqual(find("claude"), ["j120", "j1"]);
+  assert.equal(find("#2"), undefined);
+});
+
+test("Active and unread filter whole sessions independently, including pending PA decisions", () => {
+  const first = job(1);
+  const request = ask(5, clubCommand(editor, undefined, "", "查找说明"));
+  const jobs = [first, job(2, { continueFrom: "j1", status: "running" }), job(3, { status: "queued" }),
+    job(4, { status: "failed" })];
+  const [member, idle] = project(jobs, [request]);
+  const find = (filter, q = "") => workerMatches(member, "Codex", q, filter)?.map(t => t.key);
+  assert.deepEqual(find("active"), ["ask-m5", "j3", "j1"]);
+  assert.deepEqual(find("unread"), ["j4", "j1"]);
+  assert.equal(find("active", "#4"), undefined);
+  assert.deepEqual(find("unread", "#4"), ["j4"]);
+  assert.deepEqual(workerMatches(idle, "Codex", ""), []);
+  assert.equal(workerMatches(idle, "Codex", "", "active"), undefined);
+  const [read] = project(jobs, [request], new Set([readKey(first)]));
+  assert.deepEqual(workerMatches(read, "Codex", "", "unread").map(t => t.key), ["j4"]);
+});
 
 test("Club groups only explicit continuations by member and preserves retired members and job order", () => {
   const a = job(1, { sessionId: "same" });

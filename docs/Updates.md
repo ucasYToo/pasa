@@ -22,7 +22,7 @@ npm install --global --ignore-scripts --prefix "$prefix" pasa-cli
 npm ci
 npm run pack:local
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" .pasa/releases/pasa-cli-0.1.0.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" .pasa/releases/pasa-cli-0.1.1.tgz
 "$prefix/bin/pasa" --version
 ```
 

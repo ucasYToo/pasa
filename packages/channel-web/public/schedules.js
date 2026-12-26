@@ -1,6 +1,7 @@
 import { t, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
 import { channelDestinations } from "./channels.js";
+import { requestId } from "./browser-id.js";
 
 const weekdays = ["", t("周一", "Mon"), t("周二", "Tue"), t("周三", "Wed"), t("周四", "Thu"), t("周五", "Fri"), t("周六", "Sat"), t("周日", "Sun")];
 const notifications = { auto: t("按需通知", "As needed"), always: t("必须通知", "Always notify"), quiet: t("静默执行", "Silent") };
@@ -49,7 +50,7 @@ function editSchedule(root, ctx, heartbeat, rule, preset) {
   const initial = rule ?? preset;
   const title = heartbeat ? (rule ? t("修改影子心跳", "Edit Shadow heartbeat") : t("新建影子心跳", "New Shadow heartbeat"))
     : (rule ? t("修改定时任务", "Edit scheduled task") : t("新建定时任务", "New scheduled task"));
-  const id = rule?.id ?? (heartbeat ? "patrol-" : "task-") + crypto.randomUUID().slice(0, 8);
+  const id = rule?.id ?? (heartbeat ? "patrol-" : "task-") + requestId().slice(0, 8);
   const dialog = el("dialog", "schedule-dialog");
   dialog.setAttribute("aria-label", title);
   const origin = location.hash;

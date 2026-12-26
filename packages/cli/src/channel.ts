@@ -340,8 +340,16 @@ export async function runChannel(
     });
     if (history) delete history.previous;
     onListen?.(url);
-    console.log("Pasa · " + url);
-    if (process.stdout.isTTY) console.log("Stop · 停止   Ctrl+C  /  pasa stop --port " + new URL(url).port);
+    const proxy = admin?.access?.origin;
+    console.log("Pasa · " + (proxy ? proxy + "  ·  Upstream / 代理上游 " + url : url));
+    if (admin?.access) {
+      const { host, origin } = admin.access;
+      console.log("Console password required · 控制台需要密码");
+      if (origin) console.log("Preserve the public Host in the reverse proxy · 反向代理需保留原 Host");
+      else if (host === "0.0.0.0") console.warn("Open http://<server-ip>:" + (new URL(url).port || 80) +
+        " on a trusted network only. Plain HTTP · 请用服务器 IP 访问，仅限可信内网，公网请使用 HTTPS 反向代理。");
+      if (process.stdout.isTTY) console.log("Stop · 停止   Ctrl+C  /  Web");
+    } else if (process.stdout.isTTY) console.log("Stop · 停止   Ctrl+C  /  pasa stop --port " + (new URL(url).port || 80));
   }
 
   function admit(source: Endpoint, message: ChannelMessage) {

@@ -8,11 +8,13 @@ If your PA supports self-management, you can also say “Start Pasa when I log i
 
 ## Stop the current instance
 
-Click the power button in the Web console’s top bar or choose **Settings → Service & accounts → Stop Pasa** and confirm. You can also run `pasa stop` for the default port 4173 or `pasa stop --port 4175` using the actual Web port. Closing the browser tab leaves the service running. For a CLI or IM instance without a Web listener, press Ctrl+C in its terminal.
+Click the power button in the Web console’s top bar or choose **Settings → Service & accounts → Stop Pasa** and confirm. On a console without password login, you can also run `pasa stop` for the default port 4173 or `pasa stop --port 4175` using the actual Web port. Closing the browser tab leaves the service running. For a CLI or IM instance without a Web listener, press Ctrl+C in its terminal.
 
 Stopping affects only the selected instance’s current run. It disconnects IM, pauses schedules and Shadow checks, and may interrupt active tasks. If start at login remains on, Pasa starts again at the next login. To prevent that, turn off start at login before stopping the service.
 
 ## Before you enable it
+
+For a [password-protected console](Reference.md#remote-console), launch with `--password-file PATH`. Only the path and access flags are saved. Prompted passwords and environment secrets disable registration. Before changing the bind address, HTTPS origin or password file path, disable the old login item using its original launch settings, then register the new one.
 
 A fixed port such as `--port 4175` is saved with the login item. Turn startup off and on again to register a new port. With `--port 0`, the OS selects a port for this run. The login switch is unavailable and persistent data is retained.
 

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, on, once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
+import { type ConsoleAccess, requestOrigin } from "./access.js";
+export { ConsoleAccess } from "./access.js";
 import {
   channelAdapterKey, createServiceKey, definePlugin, traceEvent, traceStoreKey,
   type ChannelMessage, type ChannelReply, type DebugStore,
@@ -35,6 +37,7 @@ interface Controls {
 }
 
 export interface Admin {
+  access?: ConsoleAccess;
   observation?: {
     read(runtime: string, sessionId: string): object[];
     configure(input: unknown): Promise<void>;
@@ -82,6 +85,10 @@ const address = { ...instance, conversationId: "local" };
 const key = channelAdapterKey("web");
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"] as const],
+  ["/login.html", ["login.html", "text/html"]],
+  ["/login.js", ["login.js", "text/javascript"]],
+  ["/login.css", ["login.css", "text/css"]],
+  ["/browser-id.js", ["browser-id.js", "text/javascript"]],
   ["/favicon.ico", ["favicon.ico", "image/x-icon"] as const],
   ["/favicon.svg", ["favicon.svg", "image/svg+xml"] as const],
   ["/crew-plus.png", ["crew-plus.png", "image/png"] as const],
@@ -131,7 +138,7 @@ export const webPlugin = definePlugin({
     const stoppingEvent = "event: stopping\ndata: " + service.instanceId + "\n\n";
     const incoming = new EventEmitter();
     let snapshot: () => object;
-    let host = "";
+    let boundPort = 0;
     let admin: Admin | undefined;
     let controls: Controls | undefined;
     const refresh = () => {
@@ -156,27 +163,44 @@ export const webPlugin = definePlugin({
     const contents = new Map<string, Buffer>();
     const server = createServer(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+      res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       res.setHeader("X-Content-Type-Options", "nosniff");
-      if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== "http://" + host)) {
-        res.writeHead(403).end();
+      const access = admin?.access;
+      const origin = requestOrigin(req, boundPort, access);
+      if (!origin || !req.url?.startsWith("/") || req.url.startsWith("//")) {
+        res.writeHead(403, { "Content-Type": "application/json" }).end("{}");
         return;
       }
       try {
-        const url = new URL(req.url!, "http://" + host);
+        const url = new URL(req.url, origin);
+        if (url.origin !== origin) { res.writeHead(403).end(); return; }
         const path = url.pathname;
-        const asset = assets.get(path);
+        const session = access?.session(req, origin, boundPort);
+        if (access && req.method === "POST" && (path === "/api/login" || path === "/api/logout")) {
+          res.setHeader("Content-Type", "application/json");
+          if (url.search || req.headers["content-type"]?.split(";")[0] !== "application/json") throw new TypeError();
+          if (path === "/api/login") return await access.login(req, res, origin, boundPort);
+          if (session) return access.logout(res, boundPort, session.id);
+        }
+        const locked = access && !session;
+        if (locked && !(req.method === "GET" && ["/", "/login.js", "/login.css", "/favicon.ico", "/favicon.svg"].includes(path))) {
+          res.writeHead(401, { "Content-Type": "application/json" }).end("{}");
+          return;
+        }
+        const file = locked && path === "/" ? "/login.html" : path;
+        const asset = assets.get(file);
         if (req.method === "GET" && asset) {
-          const body = contents.get(path)!;
+          const body = contents.get(file)!;
           const type = asset[1];
           res.writeHead(200, { "Content-Type": type.startsWith("text/") ? type + "; charset=utf-8" : type }).end(body);
           return;
         }
         if (req.method === "GET" && path === "/api/events") {
-          res.writeHead(200, { "Content-Type": "text/event-stream" });
+          res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
           streams.add(res);
+          session?.streams.add(res);
           res.write(service.stopping ? stoppingEvent : "data: connected\n\n");
-          res.on("close", () => streams.delete(res));
+          res.on("close", () => { streams.delete(res); session?.streams.delete(res); });
           return;
         }
         res.setHeader("Content-Type", "application/json");
@@ -197,6 +221,7 @@ export const webPlugin = definePlugin({
             ? { session: { ...session, queued: session.queued + waiting.size } } : {};
           const debug = controls?.debug;
           res.end(JSON.stringify({ ...state, ...queue, messages: [...messages.values()],
+            ...(access && { webAccess: { host: access.host, origin: access.origin } }),
             ...(admin?.stop && { service }),
             ...(debug && { debug: { enabled: debug.enabled, persistent: debug.persistent } }),
             ...(admin?.autostart && { autostart: admin.autostart.snapshot() }),
@@ -251,7 +276,7 @@ export const webPlugin = definePlugin({
           }
           const input: unknown = JSON.parse(body || "{}");
           if (path === "/api/stop") {
-            if (req.headers.origin !== "http://" + host || url.search) { res.writeHead(403).end("{}"); return; }
+            if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
             if (!admin?.stop) { res.writeHead(404).end("{}"); return; }
             if (!input || typeof input !== "object" || Object.keys(input).length !== 1 ||
                 !("instanceId" in input) || typeof input.instanceId !== "string") throw new TypeError();
@@ -274,7 +299,7 @@ export const webPlugin = definePlugin({
           }
           if (service.stopping) { res.writeHead(409).end(JSON.stringify({ error: "服务正在停止。" })); return; }
           if (path === "/api/observation") {
-            if (req.headers.origin !== "http://" + host || url.search) { res.writeHead(403).end("{}"); return; }
+            if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
             if (!admin?.observation) { res.writeHead(404).end("{}"); return; }
             try {
               await admin.observation.configure(input);
@@ -304,7 +329,7 @@ export const webPlugin = definePlugin({
             return;
           }
           if (path === "/api/autostart") {
-            if (req.headers.origin !== "http://" + host || url.search) {
+            if (req.headers.origin !== origin || url.search) {
               res.writeHead(403).end("{}");
               return;
             }
@@ -323,7 +348,7 @@ export const webPlugin = definePlugin({
             return;
           }
           if (path === "/api/updates") {
-            if (req.headers.origin !== "http://" + host || url.search) {
+            if (req.headers.origin !== origin || url.search) {
               res.writeHead(403).end("{}");
               return;
             }
@@ -341,7 +366,7 @@ export const webPlugin = definePlugin({
             return;
           }
           if (path === "/api/wechat") {
-            if (!admin?.wechat || req.headers.origin !== "http://" + host || url.search) {
+            if (!admin?.wechat || req.headers.origin !== origin || url.search) {
               res.writeHead(403).end("{}");
               return;
             }
@@ -366,7 +391,7 @@ export const webPlugin = definePlugin({
             return;
           }
           if (path === "/api/debug") {
-            if (req.headers.origin !== "http://" + host || url.search) {
+            if (req.headers.origin !== origin || url.search) {
               res.writeHead(403).end("{}");
               return;
             }
@@ -504,12 +529,13 @@ export const webPlugin = definePlugin({
         await Promise.all([...assets].map(async ([path, [file]]) => {
           contents.set(path, await readFile(new URL("../public/" + file, import.meta.url)));
         }));
-        server.listen(port, "127.0.0.1");
+        const host = admin?.access?.host ?? "127.0.0.1";
+        server.listen(port, host);
         await once(server, "listening");
         const bound = server.address();
         if (!bound || typeof bound === "string") throw new Error("Invalid Web address");
-        host = "127.0.0.1:" + bound.port;
-        return "http://" + host;
+        boundPort = bound.port;
+        return "http://" + host + ":" + boundPort;
       },
     });
     ctx.provide(key, {

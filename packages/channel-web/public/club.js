@@ -8,6 +8,7 @@ import { replyText } from "./panels.js";
 import {
   clubMembers, clubPath, clubTarget, panePath, sessionDraft, sessionPage, pageSize, clubPlan, clubCommand, clubDirectory,
   clubSubmission, clubRequest, readKey, isUnread, displayId, localGroups, localMatches, localTitle, localPath,
+  normalizedJobId, workerMatches,
 } from "./club-model.js";
 import { openPicker } from "./directory-picker.js";
 
@@ -17,6 +18,11 @@ function seenJobs() {
   catch { return new Set(); }
 }
 const seen = seenJobs();
+const drafts = new Map();
+export function hasClubDrafts() {
+  for (const draft of drafts.values()) if (draft.text?.trim()) return true;
+  return false;
+}
 export function clubBadge(data) {
   const badge = document.getElementById("club-count");
   const n = data.jobs.filter(j => j.workerId && isUnread(j, seen)).length;
@@ -34,8 +40,8 @@ function mount(root, initial) {
   const { el, div, button, link, hint, icon } = initial;
   let ctx, members, selected, session, tab, lead, groups, local, activity;
   const limits = new Map();
-  const expanded = new Set(), collapsed = new Set(), drafts = new Map();
-  let previous, activeDraft, onlyUnread = false;
+  const expanded = new Set(), collapsed = new Set();
+  let previous, activeDraft, lastThread, filter = "";
   const labelled = (name, symbol, handler, cls = "club-icon") => {
     const b = button(cls, handler, icon(symbol));
     b.title = name;
@@ -51,20 +57,43 @@ function mount(root, initial) {
   const add = labelled(tr("新增 Worker", "Add Worker"), "add", () => editMember(ctx), "club-icon club-add");
   const find = el("input");
   find.type = "search";
-  find.placeholder = tr("搜索成员、会话、任务或目录", "Find members or sessions");
-  find.setAttribute("aria-label", find.placeholder);
+  find.placeholder = tr("成员或 #编号", "Member or #ID");
+  find.title = tr("搜索成员、会话、任务编号或目录", "Find members, sessions, job numbers or folders");
+  find.setAttribute("aria-label", find.title);
   const pins = div("club-pins");
-  const searchAll = labelled(tr("搜索全部消息与轨迹", "Search messages and traces"), "search", () => { location.hash = "club-search"; });
+  const searchAll = link("club-search", tr("搜全部", "Search all"), icon("up-right"));
+  searchAll.title = tr("搜索全部消息与轨迹", "Search messages and traces");
   find.onkeydown = e => {
-    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); location.hash = "club-search"; }
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    const id = normalizedJobId(find.value);
+    const job = id && ctx.data.jobs.find(j => j.id === id);
+    if (job?.workerId) go(job.workerId, job.id);
+    else location.hash = job ? "tasks/" + id : "club-search";
   };
-  find.oninput = () => { sidebar(); if (ctx.club.role === "search") render(ctx); };
-  const unreadOnly = labelled(tr("只看未读", "Unread only"), "list", () => { onlyUnread = !onlyUnread; sidebar(); });
+  find.oninput = () => {
+    collapsed.clear();
+    if (ctx.club.role === "search") render(ctx);
+    else sidebar();
+  };
+  function quickFilter(key, label, description) {
+    const b = button("club-filter", () => {
+      filter = filter === key ? "" : key;
+      collapsed.clear();
+      sidebar();
+    }, label, el("span"));
+    b.title = description;
+    return b;
+  }
+  const activeOnly = quickFilter("active", tr("进行中", "Active"), tr("查看执行、排队或等待 PA 的会话", "Show running, queued and pending sessions"));
+  const unreadOnly = quickFilter("unread", tr("未读", "Unread"), tr("只看有未读结果的会话", "Only sessions with unread results"));
+  const workerCount = hint("");
+  const filters = div("club-directory-label club-worker-label", "Worker", workerCount, div("grow"), activeOnly, unreadOnly);
   const list = div("club-list");
   const manageLink = link("roster", icon("grid"), tr("团队管理", "Manage team"), div("grow"), icon("forward"));
   const aside = el("aside", "club-aside",
     div("club-mast", el("h1", "grow", "Pasa ", el("span", "", "Club")), add),
-    div("club-filters", div("club-search", searchAll, find), unreadOnly), pins, list,
+    div("club-filters", div("club-search", icon("search"), find, searchAll)), pins, filters, list,
     div("club-directory", manageLink));
   const top = div("club-header");
   const log = div("club-log");
@@ -78,34 +107,41 @@ function mount(root, initial) {
   root.replaceChildren(notice, frame);
   const dots = n => n ? el("span", "club-signals", Array.from({ length: n }, () => el("i"))) : null;
   const count = n => n > 0 ? el("span", "club-unread", n > 99 ? "99+" : n) : null;
+  function revealResult(jobId) {
+    // Only visible results count as read, including in a long continuation.
+    const match = log.querySelector(jobId ? '[data-job="' + jobId + '"]' : "[data-read]");
+    match?.scrollIntoView({ block: "start" });
+  }
   function go(id, key, view) {
     collapsed.delete(id);
     location.hash = clubPath(id, key, view);
     render({ ...ctx, club: clubTarget(location.hash) }); // Bind the correct draft before focus moves to the composer.
+    if (key && key === normalizedJobId(find.value)) revealResult(key);
   }
 
-  function runtimeTag(name) {
-    const tag = hint(name === "DeepSeek Harness" ? "DeepSeek" : name);
+  function runtimeTag(name, at) {
+    const tag = div("club-engine", icon("runtime"), el("span", "excerpt grow", name), at && el("time", "", when(at)));
     tag.title = name;
     return tag;
   }
 
-  function directoryGroup({ id, current, matched, active, avatar, title, line, caption, select, branch, newRow }) {
+  function directoryGroup({ id, current, matched, active, avatar, title, engine, line, caption, select, branch, newRow }) {
     const q = find.value.trim();
-    const open = !collapsed.has(id) && (current || expanded.has(id) || !!q || onlyUnread);
+    const open = !collapsed.has(id) && (current || expanded.has(id) || !!q || !!filter);
     const toggleOpen = () => {
       if (open) { expanded.delete(id); collapsed.add(id); }
       else { expanded.add(id); collapsed.delete(id); }
       sidebar();
     };
     const body = button("club-person", () => {
-      if (current && matched.length && !q && !onlyUnread && !frame.classList.contains("compact-home")) toggleOpen();
+      if (current && tab === "chat" && matched.length && !q && !filter && !frame.classList.contains("compact-home")) toggleOpen();
       else { collapsed.delete(id); select(); }
-    }, title, line);
+    }, title, engine, line);
     body.title = caption;
     const group = div("club-group" + (current ? " chosen" : ""), div("club-person-row", avatar, body));
     if (matched.length) {
       const toggle = labelled(open ? tr("收起会话", "Collapse sessions") : tr("展开会话", "Expand sessions"), "down", toggleOpen, "club-fold");
+      toggle.setAttribute("aria-label", toggle.title + " · " + title.firstElementChild.textContent);
       toggle.setAttribute("aria-expanded", String(open));
       group.firstChild.append(toggle);
     }
@@ -134,67 +170,74 @@ function mount(root, initial) {
 
   function sidebar() {
     const q = find.value.toLowerCase().trim();
-    unreadOnly.setAttribute("aria-pressed", String(onlyUnread));
+    const exact = normalizedJobId(q);
+    const returning = frame.classList.contains("compact-home") && lastThread;
+    workerCount.textContent = members.filter(m => !m.retired).length;
+    activeOnly.setAttribute("aria-pressed", String(filter === "active"));
+    unreadOnly.setAttribute("aria-pressed", String(filter === "unread"));
+    activeOnly.lastElementChild.textContent = members.reduce((n, m) => n + m.sessions.filter(t => t.active).length, 0);
+    unreadOnly.lastElementChild.textContent = members.reduce((n, m) => n + m.unread, 0);
     const pinned = div("club-pinned");
     for (const item of pinnedMembers(ctx)) {
       const face = link(panePath(item.role, "settings"), portrait(item));
       face.className = "club-face";
       face.setAttribute("aria-label", tr("设置 ", "Configure ") + item.name);
       const body = link(panePath(item.role, "chat"),
-        div("club-name", el("strong", "", item.name), runtimeTag(item.runtime), item.running && ctx.online && dots(1),
-          div("grow"), hint(when(item.at))),
-        div("club-last", el("span", "excerpt grow", preview(item.preview)), item.queued > 0 && hint(item.queued + tr(" 条排队", " queued"))));
+        div("club-name", el("strong", "excerpt", item.name), item.running && ctx.online && dots(1),
+          div("grow"), item.queued > 0 && hint(item.queued + tr(" 条排队", " queued"))),
+        runtimeTag(item.runtime, item.at), div("club-last", el("span", "excerpt grow", preview(item.preview))));
       body.className = "club-person";
-      const active = ctx.club.role === item.role;
+      const active = !returning && ctx.club.role === item.role;
       if (active) body.setAttribute("aria-current", "page");
       pinned.append(div("club-group" + (active ? " chosen" : ""), div("club-person-row", face, body)));
     }
-    const global = link("club-search", icon("search"), q ? tr("全局搜索 “", "Search for “") + q.slice(0, 15) + "”" : tr("消息与轨迹", "Messages & traces"), icon("forward"));
-    global.className = "club-all";
-    pinned.append(div("club-directory-label", "Worker", hint(members.filter(m => !m.retired).length), div("grow"), global));
     drawIfChanged(pins, pinned);
     const block = div("club-groups");
     for (const member of members) {
       const { worker: w, sessions, unread, running, queued, index, retired } = member;
-      if (onlyUnread && !unread) continue;
       const runtime = retired ? tr("历史成员", "Former Worker") : w.runtime === "inherit" ? ctx.runtimeLabel : ctx.runtimes[w.runtime] || w.runtime;
-      const nameMatches = !q || [w.name, w.id, runtime].some(v => v.toLowerCase().includes(q));
-      const matched = sessions.filter(t => (!onlyUnread || t.unread) &&
-        (nameMatches || [t.title, t.latest?.cwd, ...t.jobs.map(j => j.id + " " + j.goal)].some(v => v?.toLowerCase().includes(q))));
-      if (!nameMatches && !matched.length) continue;
-      const current = w.id === selected?.worker.id;
+      const matched = workerMatches(member, runtime, q, filter);
+      if (!matched) continue;
+      const active = returning && returning.id === w.id ? sessions.find(t => t.key === returning.key) :
+        w.id === selected?.worker.id && session;
+      const current = w.id === selected?.worker.id || !!active;
       const recent = matched[0];
       const avatar = button("club-face", () => manage(w), portrait(w, index));
       avatar.title = retired ? tr("历史成员", "Former Worker") : tr("设置 ", "Configure ") + w.name;
       avatar.setAttribute("aria-label", avatar.title);
       avatar.disabled = retired;
-      const title = div("club-name", el("strong", "excerpt", w.name), runtimeTag(runtime), dots(ctx.online ? running : 0), div("grow"), hint(when(recent?.at)));
+      const title = div("club-name", el("strong", "excerpt", w.name), dots(ctx.online ? running : 0), div("grow"), count(unread));
       const note = !ctx.online ? tr("离线", "Offline") : queued ? queued + tr(" 项排队", " queued") : retired ? tr("已移除", "Removed") : "";
-      const line = div("club-last", el("span", "excerpt grow", preview(recent?.preview || w.instructions || tr("还没有会话", "No sessions yet"))), note && hint(note), count(unread));
+      const line = div("club-last", el("span", "excerpt grow", preview(recent?.preview || w.instructions || tr("还没有会话", "No sessions yet"))), note && hint(note));
       const group = directoryGroup({
-        id: w.id, current, matched, active: current && session, avatar, title, line,
+        id: w.id, current, matched, active, avatar, title, engine: runtimeTag(runtime, recent?.at), line,
         caption: w.name + " · " + runtime + " · " + running + tr(" 项运行中 · ", " running · ") + queued + tr(" 项排队 · ", " queued · ") + unread + tr(" 项未读", " unread"),
-        select: () => go(w.id, recent?.key || "new"),
-        newRow: current && !session && !retired && !q && !onlyUnread,
+        select: () => go(w.id, exact || (!q && !filter && active?.key) || recent?.key || "new"),
+        newRow: current && !active && !retired && !q && !filter,
         branch(t) {
-          const row = link(clubPath(w.id, t.key), t.busy && ctx.online ? dots(1) : icon("chat"),
-            el("span", "excerpt grow", preview(t.title)), count(t.unread) || (t.jobs.length > 1 && hint(t.jobs.length + tr(" 轮", " turns"))));
-          row.title = [preview(t.title), t.latest?.cwd].filter(Boolean).join("\n");
+          const job = exact ? t.jobs.find(j => j.id === exact) : t.latest;
+          const subject = exact ? job.goal : t.title;
+          const row = link(clubPath(w.id, exact || t.key), t.busy && ctx.online ? dots(1) : t.active ? icon("clock") : icon("chat"),
+            job && hint(displayId(job.id)), el("span", "excerpt grow", preview(subject)), count(t.unread) || (t.jobs.length > 1 && hint(t.jobs.length + tr(" 轮", " turns"))));
+          if (exact) row.onclick = () => { if (location.hash === row.hash) revealResult(exact); };
+          row.title = [preview(subject), job?.cwd].filter(Boolean).join("\n");
           return row;
         },
       });
       group.dataset.member = w.id;
       block.append(group);
     }
-    if (!onlyUnread) {
+    if (!filter && !exact) {
       const settings = link("observation", icon("tune"), tr("观察设置", "Observation"));
       settings.className = "club-all";
       const section = div("club-locals", div("club-directory-label", tr("本地会话", "Local sessions"), div("grow"), settings));
       for (const runtime of groups) {
         const matched = localMatches(runtime, q);
         if (!matched) continue;
-        const current = runtime === local;
-        const recent = matched[0];
+        const active = returning && returning.id === localPath(runtime.id) ? runtime.sessions.find(a => a.sessionId === returning.key) :
+          runtime === local && activity;
+        const current = runtime === local || !!active;
+        const recent = (!q && active) || matched[0];
         const target = localPath(runtime.id, recent?.sessionId);
         const avatar = link(target, portrait(runtime));
         avatar.className = "club-face";
@@ -205,7 +248,7 @@ function mount(root, initial) {
         const line = div("club-last", el("span", "excerpt grow", label),
           hint(runtime.sessions.length === 1 ? tr("1 个会话", "1 session") : runtime.sessions.length + tr(" 个会话", " sessions")));
         const group = directoryGroup({
-          id: localPath(runtime.id), current, matched, active: current && activity, avatar, title, line,
+          id: localPath(runtime.id), current, matched, active, avatar, title, line,
           caption: runtime.name + " · " + label, select: () => { location.hash = target; },
           branch(a) {
             const row = link(localPath(runtime.id, a.sessionId), el("span", "excerpt grow", preview(localTitle(a))),
@@ -219,8 +262,9 @@ function mount(root, initial) {
       }
       if (section.childElementCount > 1) block.append(section);
     }
-    if (!block.childElementCount) block.append(div("nothing", icon(onlyUnread ? "check" : "search"),
-      hint(onlyUnread ? tr("没有未读结果", "No unread results") : tr("没有找到相关会话", "No matching sessions"))));
+    if (!block.childElementCount) block.append(div("nothing", icon(!q && filter ? "check" : "search"),
+      hint(q ? tr("没有找到相关会话", "No matching sessions") : filter === "unread" ? tr("没有未读结果", "No unread results") : tr("暂无进行中的会话", "No active sessions")),
+      button("link", () => { filter = find.value = ""; find.oninput(); }, tr("查看全部会话", "Show all sessions"))));
     drawIfChanged(list, block);
   }
 
@@ -355,6 +399,7 @@ function mount(root, initial) {
         pending ? div("club-thinking", dots(1), queue ? tr("主会话还有 ", "PA has ") + queue + tr(" 条消息排队", " messages queued") : tr("Pasa 正在处理…", "Pasa is working on it…")) : replyText(reply.text)));
       return turn;
     }
+    turn.dataset.job = job.id;
     const jobLink = link("tasks/" + job.id, displayId(job.id), icon("up-right"));
     const assignment = div("club-assignment", jobLink, el("span", "", job.goal),
       job.etaMinutes && hint(tr("预计 ", "About ") + job.etaMinutes + tr(" 分钟", " min")));
@@ -624,12 +669,18 @@ function mount(root, initial) {
   }
   return context => {
     ctx = context;
+    const requested = ctx.club.role === "worker" && normalizedJobId(ctx.club.key);
     updateMembers();
     const compact = ctx.club.home === true && matchMedia("(max-width:720px)").matches;
     frame.classList.toggle("compact-home", compact);
     const identity = JSON.stringify([ctx.club.role, selected?.worker.id || local?.id, session?.key || activity?.sessionId, tab, compact]);
     const changed = previous !== identity;
     previous = identity;
+    if (!compact) {
+      lastThread = session ? { id: selected.worker.id, key: session.key } :
+        activity ? { id: localPath(local.id), key: activity.sessionId } : undefined;
+      if (changed && lastThread) collapsed.delete(lastThread.id);
+    }
     const alert = ctx.settingsNotice();
     notice.hidden = !alert;
     if (alert) drawIfChanged(notice, alert);
@@ -643,8 +694,10 @@ function mount(root, initial) {
     if (!log.hidden) {
       renderComposer(changed);
       conversation(changed);
+      if (requested && (requested !== session?.key || changed && requested === normalizedJobId(find.value))) revealResult(requested);
+      else if (changed && filter === "unread") revealResult();
     }
-    if (changed && !compact) {
+    if (changed) {
       const target = list.querySelector("[aria-current]") || list.querySelector(".chosen .club-person");
       target?.scrollIntoView({ block: "nearest" });
     }

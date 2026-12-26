@@ -39,7 +39,7 @@ export function renderDebugSetting(root, ctx) {
     state && div("debug-policy", icon("clock"), el("span", "",
       state.persistent ? tr("立即生效，重启后保留。记录保存在本机，满 7 天自动清理。", "Takes effect now and survives restarts. Local records expire after 7 days.") :
         tr("当前使用临时数据库，最多保留 7 天，退出后设置和记录都会清空。", "Temporary database. Settings and records are cleared on exit. Records expire after 7 days at most."),
-      tr("内容可能包含消息和记忆，常见凭据会遮盖。", "May include messages and memories. Common credentials are masked."))));
+      tr("内容可能包含消息和记忆，常见凭据会遮盖。", " May include messages and memories. Common credentials are masked."))));
 }
 
 const labels = { completed: tr("已结束", "Ended"), running: tr("运行中", "Running"), failed: tr("调用失败", "Call failed"), interrupted: tr("已中断", "Interrupted") };

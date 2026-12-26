@@ -68,6 +68,57 @@ test("login items retain fixed CLI ports and never register an explicitly random
   }
 });
 
+test("protected login items preserve the binding and password-file reference without persisting credentials", t => {
+  for (const platform of ["linux", "darwin"]) {
+    const { target, open, item } = fixture(t, platform);
+    const path = join(target.home, "secret & config.txt");
+    const secret = "fictional-sample-passphrase";
+    writeFileSync(path, secret + "\n");
+    const profile = launchProfile(["--web", target.profile, "--host", "0.0.0.0", "--password-file", path,
+      "--origin", "https://example.org:9443", "--port", "9070"]);
+    const fileMode = new Autostart("db.settings.json", { ...target, ...profile });
+    const local = open();
+    local.set(true);
+    assert.equal(fileMode.snapshot().reason, "conflict");
+    assert.throws(() => fileMode.set(true));
+    local.set(false);
+    assert.equal(fileMode.set(true).enabled, true);
+    const text = read(item());
+    assert.ok(!text.includes(secret));
+    assert.doesNotMatch(text, /PASA_WEB_PASSWORD/);
+    for (const expected of ["--password-file", "--origin", "https://example.org:9443", "--host", "0.0.0.0", "--port", "9070",
+      platform === "darwin" ? path.replace("&", "&amp;") : path]) assert.ok(text.includes(expected));
+    assert.equal(local.snapshot().reason, "conflict");
+    for (const changed of [{ passwordFile: path + ".new" }, { host: "127.0.0.1" }, { origin: "https://example.org" }]) {
+      const other = new Autostart("db.settings.json", { ...target, ...profile, ...changed });
+      assert.equal(other.snapshot().reason, "conflict");
+      assert.throws(() => other.set(false));
+    }
+    assert.equal(read(item()), text);
+    assert.equal(fileMode.set(false).enabled, false);
+  }
+});
+
+test("temporary passwords and missing secrets cannot replace, remove or register a login command", t => {
+  for (const platform of ["linux", "darwin"]) {
+    const { target, open, item } = fixture(t, platform);
+    const local = open();
+    local.set(true);
+    const original = read(item());
+    for (const launch of [
+      new Autostart("db.settings.json", target, true),
+      ...[{ password: true }, { host: "0.0.0.0" }, { origin: "https://example.org" }].map(flags =>
+        new Autostart("db.settings.json", { ...target, ...flags })),
+    ]) {
+      assert.equal(launch.snapshot().reason, "password");
+      assert.throws(() => launch.set(true));
+      assert.throws(() => launch.set(false));
+      assert.equal(read(item()), original);
+    }
+    local.set(false);
+  }
+});
+
 test("occupied Web ports suggest a remedy and --port 0 overrides the profile without changing it", { timeout: 15_000 }, async t => {
   const { target: { home: cwd } } = fixture(t, process.platform);
   const env = { HOME: cwd, XDG_CONFIG_HOME: cwd, XDG_RUNTIME_DIR: cwd, PATH: "/usr/bin:/bin" };

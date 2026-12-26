@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +13,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const release = process.argv[2] === "--release";
 if (process.argv.length > (release ? 4 : 2)) throw new Error("Usage: npm run check:release -- [--release [output]]");
 const json = path => JSON.parse(readFileSync(join(root, path), "utf8"));
-const { version, engines } = json("package.json");
+const { version, engines, description, keywords } = json("package.json");
 const { dependencies } = json("packages/cli/package.json");
 const temp = mkdtempSync(join(tmpdir(), "pasa-release-"));
 const prefix = join(temp, "offline install");
@@ -60,7 +61,7 @@ function checkArchive(archive) {
       if (module[2]) assert.ok(existsSync(join(root, "packages", module[1] ?? "cli", "src", module[2] + ".ts")), file);
       continue;
     }
-    const asset = /^package\/node_modules\/@pasa\/channel-web\/public\/(index\.html|favicon\.(?:ico|svg)|(?:crew(?:-plus|-extra)?|observatory(?:-mobile)?)\.png|[\w-]+\.(?:css|js))$/.exec(file);
+    const asset = /^package\/node_modules\/@pasa\/channel-web\/public\/((?:index|login)\.html|favicon\.(?:ico|svg)|(?:crew(?:-plus|-extra)?|observatory(?:-mobile)?)\.png|[\w-]+\.(?:css|js))$/.exec(file);
     assert.ok(asset, "Unexpected tar entry: " + file);
     assets.add(asset[1]);
   }
@@ -68,6 +69,8 @@ function checkArchive(archive) {
   assert.equal(manifest.name, "pasa-cli");
   assert.equal(manifest.version, version);
   assert.equal(manifest.license, "MIT");
+  assert.equal(manifest.description, description);
+  assert.deepEqual(manifest.keywords, keywords);
   assert.equal(manifest.private, release ? undefined : true);
   assert.deepEqual(manifest.publishConfig, release ? { access: "public" } : undefined);
   assert.equal(manifest.pasaDistribution, 1);
@@ -123,7 +126,7 @@ async function checkWeb(assets) {
     assert.match(output, /演示完成.*3 项/);
     assert.doesNotMatch(output, /system-reminder|PASA_ACTIONS|workerResult/);
     const types = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png", svg: "image/svg+xml", ico: "image/x-icon" };
-    const required = new Set(["index.html"]);
+    const required = new Set(["index.html", "login.html"]);
     for (const file of required) {
       assert.ok(assets.has(file), "Missing asset: " + file);
       const response = await get(file === "index.html" ? "/" : "/" + file);
@@ -137,10 +140,11 @@ async function checkWeb(assets) {
       }
       if (ext === "html" || ext === "js") {
         const text = body.toString();
-        if (ext === "html") {
+        if (file === "index.html") {
           assert.match(text, /Pasa Club/);
           assert.match(text, /id="language"/);
         }
+        if (file === "login.html") assert.match(text, /type="password"/);
         for (const m of text.matchAll(/(?:href="\/|src="\/|from "\.\/)([\w-]+\.(?:css|js|ico|svg))"/g)) required.add(m[1]);
       }
     }
@@ -176,6 +180,34 @@ async function checkWeb(assets) {
   }
 }
 
+async function checkLogin() {
+  const password = randomUUID();
+  const child = spawn(bin, ["--web", "--demo"], {
+    cwd: temp, env: { ...env, PASA_WEB_PASSWORD: password },
+    stdio: ["ignore", "pipe", "inherit"], timeout: 15_000, killSignal: "SIGKILL",
+  });
+  const exited = once(child, "exit");
+  try {
+    const { value } = await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next();
+    const url = /^Pasa · (http:\/\/127\.0\.0\.1:\d+)$/.exec(value)?.[1];
+    assert.ok(url);
+    const call = (path, options) => fetch(url + path, { signal: AbortSignal.timeout(5000), redirect: "error", ...options });
+    assert.match(await (await call("/")).text(), /type="password"/);
+    assert.equal((await call("/api/state")).status, 401);
+    const headers = { origin: url, "content-type": "application/json" };
+    const login = await call("/api/login", { method: "POST", headers, body: JSON.stringify({ password }) });
+    assert.equal(login.status, 200);
+    headers.cookie = login.headers.get("set-cookie").split(";")[0];
+    assert.equal((await call("/api/state", { headers })).status, 200);
+    assert.equal((await call("/api/logout", { method: "POST", headers, body: "{}" })).status, 200);
+    assert.equal((await call("/api/state", { headers })).status, 401);
+    console.log("Console login OK · isolated demo · password required and session revoked");
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
+}
+
 try {
   const output = release && process.argv[3] ? resolve(process.argv[3]) : temp;
   const archive = run("npm", ["run", "--silent", release ? "pack:release" : "pack:local", "--", output], { cwd: root });
@@ -200,6 +232,7 @@ try {
   demo.plugins.find(item => item.id === "runtime-fake-echo").config = { demo: true };
   assert.deepEqual(JSON.parse(readFileSync(join(app, "examples/demo.json"), "utf8")), demo);
   await checkWeb(assets);
+  await checkLogin();
   if (output !== temp) console.log("Verified archive:", archive);
   console.log("Local release check passed. Nothing was published.");
 } finally {

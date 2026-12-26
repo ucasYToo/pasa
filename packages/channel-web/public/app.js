@@ -1,18 +1,28 @@
 import { t as tr, locale, initializeLanguage, errorText } from "./i18n.js";
+import { requestId } from "./browser-id.js";
 import { channels, channelEditor, channelSummary } from "./channels.js";
 import { attachTurn, renderDebugSetting } from "./club-debug.js";
 import { clubTarget } from "./club-model.js";
-import { clubBadge, renderClub } from "./club.js";
+import { clubBadge, renderClub, hasClubDrafts } from "./club.js";
 import { renderOverview, openJump } from "./studio.js";
 import { renderWorkers, portrait } from "./crew.js";
 import { promptEditor, workerPromptPairs } from "./prompts.js";
 import { modelFields, paRuntime } from "./model-fields.js";
 import { directoryField } from "./directory-picker.js";
-import { renderSession, renderPaHistory, paRoots, renderRequestHistory, renderConfig } from "./admin.js";
-import { renderTasks, renderChat, outcomes, jobProgress } from "./panels.js";
-import { dailyMemoryEditor, dailyMemoryPatch, fileWorkspace, memoryReviewPanel } from "./memory.js";
+import { renderSession, renderPaHistory, paRoots, renderRequestHistory, renderConfig, renderSettingsNav } from "./admin.js";
+import { renderTasks, renderChat, outcomes, jobProgress, hasPanelDrafts } from "./panels.js";
+import { dailyMemoryEditor, dailyMemoryPatch, fileWorkspace, memoryReviewPanel, hasMemoryDrafts } from "./memory.js";
 
-initializeLanguage(() => Object.keys(sections).some(dirty) || !!chatDraft);
+// Drafts stay in this tab, including drafts in panes that are no longer mounted.
+const hasDrafts = () => !!chatDraft || hasPanelDrafts() || hasClubDrafts() || hasMemoryDrafts() || Object.keys(sections).some(dirty);
+function guardDrafts(event) {
+  if (hasDrafts()) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+}
+window.addEventListener("beforeunload", guardDrafts);
+initializeLanguage(hasDrafts, () => window.removeEventListener("beforeunload", guardDrafts));
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 const titles = { user: tr("你", "You"), pa: "Pasa", shadow: "Shadow", worker: "Worker", system: tr("系统", "System"), external: tr("本机会话", "Local session") };
@@ -119,6 +129,7 @@ const pages = { overview: tr("概览", "Overview"), tasks: tr("任务中心", "T
 let club;
 let route = "";
 let chatDraft;
+let chatTarget;
 let assignTask = false;
 let taskId, workerId;
 let requestTrace, traceContext, pendingSpan;
@@ -156,18 +167,7 @@ function navigate() {
   }
   const sub = $("#subnav");
   sub.hidden = !parent;
-  sub.replaceChildren();
-  if (parent) {
-    sub.append(el("strong", "", tr("实例设置", "Instance settings")));
-    for (const [id, title] of Object.entries(groups[parent])) {
-      if (id === "channels") sub.append(el("strong", "", tr("接入与连接", "Connections")));
-      if (id === "plugins") sub.append(el("strong", "", tr("系统", "System")));
-      const a = link(id, icon(symbols[id]), title);
-      if (id === route) a.setAttribute("aria-current", "page");
-      sub.append(a);
-    }
-    sub.querySelector('[aria-current="page"]').scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
+  if (parent) renderSettingsNav(sub, { route, sections: groups[parent], symbols, el, link, icon });
   const view = $('[data-page="' + page + '"]');
   // Rebind shared Worker instructions from the current draft when changing editors.
   if (club?.tab === "settings") $("#prompt-settings").replaceChildren();
@@ -190,12 +190,13 @@ function drawPage() {
     runtimeLabel: runtimeLabel(), shadowRuntimeLabel: shadowRuntimeLabel(), data, traces, route, current, online, lastRefresh, refresh, send, toast, elapsed, status, icon,
     portrait, requestTrace, technical: inspect, inspect: inspectRequest, stopService,
     el, div, row, badge, button, hint, link, settingsNotice, destinations, runtimeName, titles,
-    navigate: id => { location.hash = id; }, draft: chatDraft, fill, scheduleBusy, updateSchedule, loadSettings, loadError,
+    navigate: id => { location.hash = id; }, draft: chatDraft, chatTarget, openChat, fill, scheduleBusy, updateSchedule, loadSettings, loadError,
     assign() { assignTask = true; location.hash = "tasks"; }, assignTask,
     taskId: lastRefresh ? taskId : undefined, jobProgress,
   };
   clubBadge(data);
   $("#stop-service").hidden = !data.service;
+  $("#sign-out").hidden = !data.webAccess;
   const target = $("#im-state");
   const im = channelSummary(data, current?.active);
   target.lastElementChild.textContent = im.text;
@@ -239,7 +240,7 @@ function drawPage() {
   }
 }
 function renderPane(name, pane, ctx) {
-  if (name === "chat") { renderChat(pane, ctx); chatDraft = undefined; }
+  if (name === "chat") { renderChat(pane, ctx); chatDraft = chatTarget = undefined; }
   if (name === "preferences") renderMemory();
   if (name === "memory") fileWorkspace(pane, ctx);
   if (name === "shadow" || name === "prompts") renderSettings(name);
@@ -257,20 +258,25 @@ function renderPane(name, pane, ctx) {
   }
 }
 window.addEventListener("hashchange", navigate);
-$("#jump").onclick = () => openJump({ pages, data, current, el, div, icon, hint, link, portrait });
+$("#jump").onclick = () => openJump({ pages, symbols, data, current, el, div, icon, hint, button, link, portrait });
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("#jump kbd").textContent = "Ctrl K";
 window.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !document.querySelector("dialog[open]")) {
+  if ((e.metaKey || e.ctrlKey) && !e.isComposing && e.key.toLowerCase() === "k" && !document.querySelector("dialog[open]")) {
     e.preventDefault();
     $("#jump").click();
   }
 });
 
-function fill(text) {
-  chatDraft = text;
+function openChat(message) {
+  chatTarget = message ?? "latest";
   if (route === "chat") drawPage();
   else location.hash = "chat";
 }
 
+function fill(text) {
+  chatDraft = text;
+  openChat();
+}
 
 async function postMessage(text, id, workerCwd) {
   const result = await fetch("/api/messages", {
@@ -289,7 +295,7 @@ async function postMessage(text, id, workerCwd) {
 const sentCommands = new Set();
 let retry;
 async function send(text, fromForm = false) {
-  const id = retry?.text === text ? retry.id : crypto.randomUUID();
+  const id = retry?.text === text ? retry.id : requestId();
   if (route !== "chat") sentCommands.add(id);
   try {
     await postMessage(text, id);
@@ -596,6 +602,7 @@ let refreshing = false;
 let pending = false;
 async function json(path) {
   const response = await fetch(path);
+  if (response.status === 401) signedOut();
   if (!response.ok) throw new Error("Unavailable");
   return response.json();
 }
@@ -609,6 +616,29 @@ function shadowRuntimeLabel() {
   if (runtime === "inherit") return runtimeLabel();
   return runtimes[runtime] ?? runtime ?? runtimeLabel();
 }
+const logout = $("#sign-out");
+logout.title = tr("退出登录，保持服务运行", "Sign out and keep Pasa running");
+logout.setAttribute("aria-label", logout.title);
+let leaving = false;
+function signedOut() {
+  if (leaving) return;
+  leaving = true;
+  stream.close();
+  window.removeEventListener("beforeunload", guardDrafts);
+  document.body.hidden = true;
+  location.reload();
+}
+logout.onclick = async () => {
+  if (hasDrafts() && !confirm(tr("退出登录会丢弃未保存的修改，继续吗？", "Signing out discards unsaved changes. Continue?"))) return;
+  logout.disabled = true;
+  try {
+    const res = await fetch("/api/logout", { method: "POST", headers: { "content-type": "application/json" },
+      body: "{}", redirect: "error", signal: AbortSignal.timeout(5000) });
+    if (res.ok || res.status === 401) return signedOut();
+  } catch { /* Keep the current session visible if sign-out was not confirmed. */ }
+  logout.disabled = false;
+  toast(tr("未能确认退出登录，请检查连接后重试。", "Sign-out unconfirmed. Check the connection and try again."));
+};
 const stopLabel = tr("停止 Pasa", "Stop Pasa");
 const power = $("#stop-service");
 power.title = stopLabel;
@@ -1185,5 +1215,7 @@ loadSettings();
 const stream = new EventSource("/api/events");
 stream.onmessage = refresh;
 stream.addEventListener("stopping", event => showStopping(event.data));
-stream.onerror = () => { connection(false); drawPage(); };
+stream.addEventListener("signed-out", signedOut);
+stream.onerror = () => { connection(false); drawPage(); if (stream.readyState === EventSource.CLOSED) refresh(); };
 stream.onopen = refresh;
+window.addEventListener("pageshow", e => { if (e.persisted && data.webAccess) refresh(); });

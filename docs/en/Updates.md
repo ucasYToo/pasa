@@ -22,7 +22,7 @@ Alternatively, build a local archive from the repository root and install it off
 npm ci
 npm run pack:local
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" .pasa/releases/pasa-cli-0.1.0.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" .pasa/releases/pasa-cli-0.1.1.tgz
 "$prefix/bin/pasa" --version
 ```
 

@@ -1,4 +1,4 @@
-# 首版发布自检
+# 发布自检
 
 **简体中文** · [English](en/Release.md)
 
@@ -20,7 +20,7 @@ npm run check:release
 3. 验证双语启动帮助，核对随包的临时示例配置并运行 `pasa --demo`。使用 `fake-echo`、内存数据库和系统分配的回环端口启动安装版 Web，检查状态接口、首页、样式、脚本、三张头像图集和站点图标。派发中英文清点任务，检查两个模拟结果均由 PA 返回、无内部协议泄漏。通过 HTTP 读取资源并与本地文件逐字节比对，加载包内语言模块，核对首次默认英文、选择中文及切回英文。页面布局与真实浏览器交互仍需单独验收。
 4. 停止临时 Web，清理临时安装和数据。出现 `Local release check passed` 表示本次自检完成。整个检查使用合成配置，不需要真实模型、登录凭据、IM 或更新源。不会更新已有全局安装或访问日常服务端口。
 
-要保留本地安装包，另行运行 `npm run pack:local`，核对清单，例如 `tar -tzf .pasa/releases/pasa-cli-0.1.0.tgz`。文件名以终端输出为准。离线安装和更新演练见[更新说明](Updates.md)。版本变动后重新打包并重跑自检。
+要保留本地安装包，另行运行 `npm run pack:local`，核对清单，例如 `tar -tzf .pasa/releases/pasa-cli-0.1.1.tgz`。文件名以终端输出为准。离线安装和更新演练见[更新说明](Updates.md)。版本变动后重新打包并重跑自检。
 
 ## 从安装到首次交付
 
@@ -45,4 +45,4 @@ npm run check:release
 
 在干净源码目录中执行 `npm run check:release -- --release .pasa/releases/public`，保留通过验收的公开安装包。这个命令使用 `pack:release`，只对独立安装包移除 npm 私有标记并声明公开访问。两种构建都会核对 MIT 许可、第三方声明和安装包 README。用 `npm publish <安装包路径> --dry-run --ignore-scripts` 预演。
 
-取得明确发布授权后，将这份归档发布到 npm 并回下载核对文件。在上游仓库推送新的正式版附注标签（如 `v0.1.0`）时，附注单独一行写 `SHA256 ` 和安装包的 64 位小写十六进制摘要。[GitHub 发布工作流](../.github/workflows/release.yml)核对 npm 下载包的摘要后，将同一文件与 `SHA256SUMS` 附到对应发行版。工作流不持有 npm 发布凭据。
+取得明确发布授权后，将这份归档发布到 npm 并回下载核对文件。在上游仓库推送新的正式版附注标签（如 `v0.1.1`）时，附注单独一行写 `SHA256 ` 和安装包的 64 位小写十六进制摘要。[GitHub 发布工作流](../.github/workflows/release.yml)核对 npm 下载包的摘要后，将同一文件与 `SHA256SUMS` 附到对应发行版。工作流不持有 npm 发布凭据。

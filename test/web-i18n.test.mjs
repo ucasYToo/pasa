@@ -43,18 +43,21 @@ test("first visit uses English, cancelled switches keep drafts, confirmed switch
   });
   const en = await load();
   assert.equal(en.languageFor("unknown"), "en");
-  en.initializeLanguage(() => false);
+  let guardRemoved = 0;
+  en.initializeLanguage(() => false, () => { guardRemoved++; });
   assert.equal(doc.documentElement.lang, "en-US");
   assert.equal(heading.data, "Overview");
   assert.equal(toggle.textContent, "中文");
   toggle.onclick();
   assert.equal(reloads, 0);
+  assert.equal(guardRemoved, 0);
   assert.equal(saved.size, 0);
   assert.equal(composer.value, "未发送的提问 <example>");
   allow = true;
   toggle.onclick();
   assert.equal(reloads, 1);
   assert.equal(saved.get("pasa.language"), "zh");
+  assert.equal(guardRemoved, 1);
 
   const zh = await load();
   heading.data = "概览";
@@ -86,7 +89,7 @@ test("unavailable browser storage falls back to English and avoids a reload loop
   });
   const en = await load();
   assert.equal(en.language, "en");
-  en.initializeLanguage(() => false);
+  en.initializeLanguage(() => false, () => assert.fail("blocked persistence must leave the draft guard active"));
   toggle.onclick();
   assert.match(notice, /local storage/i);
 });

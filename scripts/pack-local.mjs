@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const release = process.argv[2] === "--release";
 const output = resolve(process.argv[release ? 3 : 2] ?? join(root, ".pasa/releases", release ? "public" : "."));
 const manifest = path => JSON.parse(readFileSync(join(root, path, "package.json"), "utf8"));
-const { version, engines, license, description, repository, homepage, bugs, pasaReleaseNotes } = manifest(".");
+const { version, engines, license, description, keywords, repository, homepage, bugs, pasaReleaseNotes } = manifest(".");
 const { dependencies } = manifest("packages/cli");
 const entry = "packages/cli/dist/chat.js";
 const temp = mkdtempSync(join(tmpdir(), "pasa-pack-"));
@@ -47,6 +47,7 @@ function bundle(id, expected) {
     if (id === "@pasa/channel-web") {
       const assets = ["index.html", "favicon.ico", "favicon.svg", "crew.png", "crew-plus.png", "crew-extra.png",
         "observatory.png", "observatory-mobile.png", "avatars.js", "app.js", "style.css",
+        "login.html", "login.js", "login.css", "browser-id.js",
         "club-model.js", "club-local.js", "club-debug.js", "model-fields.js", "directory-picker.js", "i18n.js"];
       for (const module of ["admin", "channels", "club", "club-trace", "club-views", "crew", "memory",
         "panels", "prompts", "schedules", "shadow-chat", "studio"]) assets.push(module + ".js", module + ".css");
@@ -79,7 +80,7 @@ try {
   }
   for (const [id, pin] of Object.entries(dependencies)) bundle(id, pin);
   writeFileSync(join(stage, "package.json"), JSON.stringify({
-    name: "pasa-cli", version, engines, license, description, repository, homepage, bugs,
+    name: "pasa-cli", version, engines, license, description, keywords, repository, homepage, bugs,
     type: "module", pasaDistribution: 1,
     ...(release ? { publishConfig: { access: "public" } } : { private: true }),
     ...(typeof pasaReleaseNotes === "string" && { pasaReleaseNotes }),

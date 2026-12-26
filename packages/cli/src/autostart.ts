@@ -4,38 +4,84 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function launchProfile(args = process.argv.slice(2)) {
-  const web = args[0] === "--web";
-  const rest = args.slice(web ? 1 : 0);
-  const index = rest.indexOf("--port");
-  let port: number | undefined;
-  if (index !== -1) {
-    const [, value] = rest.splice(index, 2);
-    if (!web || !value || !/^\d{1,5}$/.test(value) || Number(value) > 65535 || rest.length > 1 || rest.includes("--port")) {
-      throw new TypeError("Use pasa --web [file.json] --port N (0–65535). 端口必须是 0 至 65535 的整数。");
-    }
-    port = Number(value);
+interface LaunchProfile {
+  web: boolean;
+  profile: string;
+  port?: number;
+  host?: "127.0.0.1" | "0.0.0.0";
+  origin?: string;
+  password?: true;
+  passwordFile?: string;
+}
+
+function proxyOrigin(value: string) {
+  const url = URL.parse(value);
+  if (!url || !/^https:\/\/[^\s/?#@\\*]+\/?$/i.test(value) || /:\/?$/.test(value) || url.port === "0") {
+    throw new TypeError("Use --origin https://console.example.com without a path. --origin 仅支持不含路径的 HTTPS 地址。");
   }
-  const demo = rest[0] === "--demo";
-  const profile = demo ? fileURLToPath(new URL("../../../examples/demo.json", import.meta.url))
-    : rest[0] ?? fileURLToPath(new URL("../../../examples/codex.json", import.meta.url));
-  return { web: web || demo, profile: resolve(profile), ...(port !== undefined && { port }) };
+  return url.origin;
+}
+
+export function launchProfile(args = process.argv.slice(2)): LaunchProfile {
+  const usage = "Use pasa --web [file.json | --demo] [--port N] [--host IP] [--origin URL] [--password | --password-file PATH]. Do not repeat flags or pass a password on the command line. 参数不能重复，--password 后不要填写密码。";
+  const web = args.includes("--web");
+  const options: Omit<LaunchProfile, "web" | "profile"> = {};
+  const seen = new Set<string>();
+  let profile: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i]!;
+    if (!flag.startsWith("-")) {
+      if (!flag.trim() || profile) throw new TypeError(usage);
+      profile = flag;
+      continue;
+    }
+    if (seen.has(flag)) throw new TypeError(usage);
+    seen.add(flag);
+    if (flag === "--web" || flag === "--demo") continue;
+    if (!web) throw new TypeError(usage);
+    if (flag === "--password") {
+      options.password = true;
+      continue;
+    }
+    const value = args[++i];
+    if (!value?.trim() || value.startsWith("-")) throw new TypeError(usage);
+    if (flag === "--port") {
+      if (!/^\d{1,5}$/.test(value) || Number(value) > 65535) {
+        throw new TypeError("Use --port N (0–65535). 端口必须是 0 至 65535 的整数。");
+      }
+      options.port = Number(value);
+    } else if (flag === "--host") {
+      if (value !== "127.0.0.1" && value !== "0.0.0.0") {
+        throw new TypeError("Use --host 127.0.0.1 or 0.0.0.0. 监听地址仅支持 127.0.0.1 或 0.0.0.0。");
+      }
+      options.host = value;
+    } else if (flag === "--origin") options.origin = proxyOrigin(value);
+    else if (flag === "--password-file") options.passwordFile = resolve(value);
+    else throw new TypeError(usage);
+  }
+  const demo = seen.has("--demo");
+  // A positional profile beside --password may otherwise be mistaken for a password argument.
+  if ((demo && profile) || (options.password && (options.passwordFile || (profile && !/\.json$/i.test(profile))))) {
+    throw new TypeError(usage);
+  }
+  const example = demo ? "demo" : "codex";
+  return { web: web || demo, profile: profile ? resolve(profile) : fileURLToPath(new URL(`../../../examples/${example}.json`, import.meta.url)), ...options };
 }
 
 function host() {
   const { platform, execPath, env } = process;
   const runtime = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
   const home = homedir();
-  const { profile, port } = launchProfile();
+  const { profile, port, host, origin, passwordFile, password } = launchProfile();
   return {
-    platform, home, profile, port, node: execPath, cwd: process.cwd(), path: env.PATH ?? "",
+    platform, home, profile, port, host, origin, passwordFile, password, node: execPath, cwd: process.cwd(), path: env.PATH ?? "",
     configHome: env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : join(home, ".config"),
     systemd: platform === "linux" && existsSync(join(runtime, "systemd/private")),
   };
 }
 
 type Host = ReturnType<typeof host>;
-type Reason = "platform" | "temporary" | "systemd" | "conflict" | "access";
+type Reason = "platform" | "temporary" | "systemd" | "conflict" | "access" | "password";
 export interface AutostartStatus {
   platform: "launchd" | "systemd" | "unsupported";
   supported: boolean;
@@ -53,6 +99,9 @@ function definition(name: string, host: Host) {
   const entry = fileURLToPath(new URL("./chat.js", import.meta.url));
   const args = [host.node, entry, "--web", host.profile];
   if (host.port !== undefined) args.push("--port", String(host.port));
+  if (host.host) args.push("--host", host.host);
+  if (host.origin) args.push("--origin", host.origin);
+  if (host.passwordFile) args.push("--password-file", host.passwordFile);
   const path = [...new Set([dirname(host.node), ...host.path.split(":").filter(isAbsolute), "/usr/bin", "/bin"])].join(":");
   if (![host.cwd, host.profile, host.node, entry].every(isAbsolute)
       || [host.cwd, path, ...args].some(value => /[\x00-\x1f]/.test(value))) throw new TypeError();
@@ -92,7 +141,8 @@ export class Autostart {
   private readonly link?: string;
   private readonly platform: AutostartStatus["platform"];
 
-  constructor(private readonly settingsFile: string, private readonly target: Host = host()) {
+  constructor(private readonly settingsFile: string, private readonly target: Host = host(),
+    private readonly transientPassword = false) {
     // Templates can change while still sharing a single SQLite profile.
     const id = hash(resolve(target.cwd, settingsFile));
     this.platform = target.platform === "darwin" ? "launchd" : target.platform === "linux" ? "systemd" : "unsupported";
@@ -109,7 +159,11 @@ export class Autostart {
 
   // Preserve files edited outside Pasa, even if they still carry our label.
   private marked(body: string) {
-    const marker = `Pasa ${this.name} ${hash(body)}`;
+    // A previous login command with different access settings must never count as
+    // enabling this one. Leave the original marker unchanged for local profiles.
+    const { host = "127.0.0.1", origin, passwordFile } = this.target;
+    const access = passwordFile ? JSON.stringify([host, origin, passwordFile]) : "";
+    const marker = `Pasa ${this.name} ${hash(body + access)}`;
     return body + (this.link ? "# " + marker : "<!-- " + marker + " -->") + "\n";
   }
 
@@ -127,6 +181,8 @@ export class Autostart {
     const unsupported = (reason: Reason) => ({ platform, supported: false, enabled: false, reason });
     if (platform === "unsupported") return unsupported("platform");
     if (!this.settingsFile || this.target.port === 0) return unsupported("temporary");
+    if (this.transientPassword || this.target.password ||
+      (!this.target.passwordFile && (this.target.host === "0.0.0.0" || this.target.origin))) return unsupported("password");
     try {
       const file = this.fileState();
       if (file === "conflict") return unsupported("conflict");

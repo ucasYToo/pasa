@@ -21,10 +21,19 @@
 .club-add { background:var(--iris); color:white; box-shadow:0 3px 9px #4c47df24 }
 .club-add:hover { color:white; background:#4742cc }
 .club-filters { gap:6px; margin:0 15px 13px 18px }
-.club-search { background:white; border:var(--edge); border-radius:11px; padding:0 11px; color:var(--muted); overflow:hidden; flex:1 }
+.club-search { background:white; border:var(--edge); border-radius:11px; padding:0 5px 0 11px; color:var(--muted); overflow:hidden; flex:1 }
 .club-search:focus-within { border-color:#a3a2ff; box-shadow:0 0 0 3px #6461f50d }
 .club-search input[type=search],.club-search input[type=search]:focus { flex:1; min-width:0; border:0; padding:0; height:36px; outline:none; box-shadow:none; font-size:13px }
 .club-search svg { width:16px }
+.club-search a { flex:none; font-size:12px; color:var(--iris); padding:4px 5px; gap:2px }
+.club-search a:hover { background:var(--lavender) }
+.club-search a svg { width:13px; height:13px }
+.club-aside .club-worker-label { margin:8px 14px 3px; padding:8px 1px 1px; gap:4px; flex-wrap:wrap }
+.club-filter { font-size:12px; font-weight:500; gap:4px; padding:4px 6px; border-radius:8px }
+.club-filter span { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums }
+.club-filter:hover { background:#ededf9 }
+.club-filter[aria-pressed=true] { color:white; background:var(--iris) }
+.club-filter[aria-pressed=true] span { color:inherit }
 .club-list { min-height:0; flex:1; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:0 11px }
 .club-group { margin-top:3px }
 .club-person-row { gap:9px; min-height:76px; padding:7px 8px; border-radius:15px; transition:background .2s }
@@ -34,10 +43,14 @@
 .club-face:hover { background:#fff9 }
 .club-face .portrait { font-size:49px; transition:transform .28s cubic-bezier(.2,.8,.3,1.25) }
 .club-face:enabled:hover .portrait { transform:translateY(-2px) scale(1.09) rotate(-6deg) }
-.club-person { display:block; flex:1; min-width:0; height:58px }
+.club-person { display:flex; flex-direction:column; align-items:stretch; flex:1; min-width:0; gap:0; min-height:58px }
 .club-name { gap:6px; font-size:14px }
 .club-name .hint,.club-last .hint { white-space:nowrap; font-size:11px }
 .club-name strong { font-weight:630; max-width:75% }
+.club-aside .club-person .club-name>strong { max-width:100% }
+.club-engine { display:flex; min-width:0; align-items:center; gap:4px; color:#696e89; font-size:11px; line-height:16px }
+.club-engine svg { width:12px; height:12px }
+.club-engine time { font-variant-numeric:tabular-nums; white-space:nowrap }
 .club-last { margin-top:4px; color:#767a90; font-size:12px; gap:5px }
 .chosen .club-last { color:#696891 }
 .club-signals { display:inline-flex; align-items:center; justify-content:center; gap:4px; flex:none; min-width:10px; height:15px }
@@ -46,7 +59,7 @@
 .club-signals i:nth-child(3) { animation-delay:.48s }
 @keyframes club-pulse { 50% { opacity:.45; box-shadow:0 0 0 3px #00cb8033 } }
 .club-unread,#club-count { display:inline-flex; align-items:center; justify-content:center; font:640 11px/17px system-ui; color:white; background:#fa5a76; padding:0 5px; min-width:17px; flex:none; border-radius:16px; white-space:nowrap }
-.club-fold { width:20px; height:30px; color:var(--muted); flex:none }
+.club-fold { width:26px; height:36px; color:var(--muted); flex:none }
 .club-fold:hover { color:var(--ink); background:#deddf7 }
 .club-fold[aria-expanded=false] svg { transform:rotate(-90deg) }
 .club-fold svg { width:14px; transition:transform .18s }
@@ -185,7 +198,12 @@
   .club-person-row { padding:8px; gap:10px }
   .club-person-row .club-face .portrait { font-size:49px }
   .club-person-row .club-name { font-size:15px }
-  .club-heading .club-back { display:flex; width:22px; flex:none }
+  .club-heading .club-back { display:flex; width:36px; height:40px; flex:none }
+  .club-fold { width:36px; height:44px }
+  .club-more,.club-branch { min-height:44px }
+  .club-filter { min-height:36px; padding-inline:9px; font-size:13px }
+  .club-search a { min-height:36px }
+  .club-search input[type=search],.club-search input[type=search]:focus { height:42px; font-size:16px }
   .club-heading { gap:5px }
   .club-heading .club-create { padding:7px 9px; font-size:12px; gap:3px }
   .club-heading>a { width:27px }
@@ -194,7 +212,7 @@
   .club-tabs>a:not(.club-job) { height:38px }
   .club-composer { padding:7px 12px max(12px,env(safe-area-inset-bottom)) }
   .club-compose-inner { padding:11px 12px; border-radius:16px }
-  .club-composer textarea,.club-search input[type=search] { font-size:16px }
+  .club-composer textarea { font-size:16px }
   .club-mode { font-size:11px; overflow:hidden; text-overflow:ellipsis }
   .club-runtime select { padding-left:9px; padding-right:24px; font-size:11px }
   .club-runtime svg:first-child { display:none }

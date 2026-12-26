@@ -19,7 +19,8 @@ import { streamRuntimePlugin } from "@pasa/runtime-fake-stream";
 import { sqliteStorePlugin } from "@pasa/store-sqlite";
 import { RuntimeUnavailableError, conversationStoreKey, debugStoreKey, jobStoreKey } from "@pasa/types";
 import { hooksPlugin, nativeHooksPlugin } from "@pasa/observer-hooks";
-import { webPlugin } from "@pasa/channel-web";
+import { ConsoleAccess, webPlugin } from "@pasa/channel-web";
+import { readWebAccess } from "./web-access.js";
 import { LinkedHosts } from "./linked-hosts.js";
 import { notificationTarget } from "./connections.js";
 import { telegramPlugin, feishuPlugin, larkPlugin, WechatLogin, createWechatPlugin } from "@pasa/channels-im";
@@ -165,6 +166,11 @@ async function main(): Promise<void> {
   pasa --demo            免登录打开临时 Web 示例，退出后数据清空
   pasa --web [配置.json]  打开本机控制台，默认使用已登录的 Codex
     --port N             指定端口，0 自动选择空闲端口。使用 0 时不支持登录自启动。
+    --password           隐藏输入控制台密码（至少 12 个字符），也可设置 PASA_WEB_PASSWORD。
+    --password-file PATH 从单行密码文件读取，适合自启动。不要把密码写在命令行上。
+    --host 0.0.0.0       监听全部 IPv4 网卡，必须设密码。默认 127.0.0.1。
+    --origin HTTPS地址    只接受指定 HTTPS 反向代理的域名和来源，必须设密码。
+  可信内网示例  pasa --web --host 0.0.0.0 --password  （HTTP 未加密，公网请用 HTTPS 代理）
   pasa stop [--port N]   停止指定端口的本机服务，默认 4173。保留登录自启动设置。
   pasa [配置.json]        启动对话或已配置的 IM
   pasa --version          查看版本
@@ -172,6 +178,11 @@ async function main(): Promise<void> {
   pasa --demo            Try a temporary Web console without signing in. Data resets on exit.
   pasa --web [file.json] Open the local console. Defaults to a signed-in Codex runtime.
     --port N             Override the port. Use 0 for a free port without start at login.
+    --password           Prompt for a hidden console password (12+ characters) or set PASA_WEB_PASSWORD.
+    --password-file PATH Read one line from a password file for unattended startup.
+    --host 0.0.0.0       Listen on all IPv4 interfaces. Password required. Default 127.0.0.1.
+    --origin HTTPS_URL   Require this HTTPS reverse proxy origin and a password.
+  Private network example  pasa --web --host 0.0.0.0 --password  (plain HTTP, use an HTTPS proxy for internet access)
   pasa stop [--port N]   Stop the local service (default port 4173). Start at login stays unchanged.
   pasa [file.json]       Start chat or the configured IM service.
   pasa --version         Print the installed version.
@@ -186,11 +197,13 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
     }
     return;
   }
-  const { web, profile, port: requestedPort } = launchProfile(args);
+  const launch = launchProfile(args);
+  const { web, profile, port: requestedPort } = launch;
   const config = await loadConfig(profile);
   const withWeb = web || config.plugins.some(p => p.id === "channel-web" && p.enabled !== false);
+  const access = await readWebAccess({ ...launch, web: withWeb }).then(options => options && new ConsoleAccess(options));
   const preferences = new Preferences(config, withWeb);
-  const autostart = new Autostart(preferences.file);
+  const autostart = new Autostart(preferences.file, undefined, !!access && !launch.passwordFile);
   const login = new WechatLogin(preferences.file);
   const wechat = createWechatPlugin(login.load.bind(login));
   const history: ConsoleHistory = {};
@@ -228,6 +241,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
       process.once("SIGTERM", close);
       await links.start(kernel, current, catalog, preferences.active.connections, stop.signal);
       await runChannel(kernel, activePlugins, channel.id.slice("channel-".length), channel.config, stop.signal, {
+        ...(access && { access }),
         read: () => preferences.read(),
         directories: listDirectories,
         createDirectory,
@@ -249,7 +263,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
           setImmediate(close);
         },
       }, (url) => {
-        port = Number(new URL(url).port);
+        port = Number(new URL(url).port || 80);
         fallback = undefined;
       }, preferences, port === undefined, {
         history, extraChannels: links.extraChannels, mirrorStatuses: links.mirrorStatuses,
@@ -273,7 +287,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
 
 main().catch((error: unknown) => {
   if (error instanceof Error && "code" in error && error.code === "EADDRINUSE"
-      && "address" in error && error.address === "127.0.0.1" && "port" in error) {
+      && "address" in error && (error.address === "127.0.0.1" || error.address === "0.0.0.0") && "port" in error) {
     console.error(`Port ${error.port} is in use. Check for an existing instance first. For a separate database, run pasa --web [file.json] --port 0.
 端口 ${error.port} 已占用。请先检查已有实例。使用独立数据库时可运行 pasa --web [配置.json] --port 0。`);
   } else console.error(error);

@@ -1,5 +1,6 @@
 import { t as tr } from "./i18n.js";
 import { defaultDirectory } from "./directory-picker.js";
+import { requestId } from "./browser-id.js";
 
 // Club projects the existing PA inbox and durable job store. No second chat log.
 const finished = new Set(["succeeded", "failed", "cancelled"]);
@@ -7,6 +8,10 @@ export const readKey = job => job.traceId + "/" + job.id + "/" + job.createdAt;
 export const isUnread = (job, seen) => finished.has(job.status) && !seen.has(readKey(job));
 export const latestAt = job => job.deliveredAt || job.updatedAt || job.createdAt;
 export const displayId = id => id.replace(/^j(?=\d+$)/, "#");
+export function normalizedJobId(query) {
+  const match = /^[j#](\d+)$/i.exec(query.trim());
+  return match ? "j" + match[1] : undefined;
+}
 
 export function clubRequest(line) {
   const m = /^\/job --worker ([\w.-]+)(?: --runtime ([\w.-]+))? (?:--new|--continue (j\d+)) (?:-- )?([\s\S]+)$/.exec(line);
@@ -62,7 +67,7 @@ export function clubDirectory(worker, previous, draft, mainRuntime, workspaces) 
 
 export function clubSubmission(text, workerCwd, retry) {
   if (retry?.text === text && retry.workerCwd === workerCwd) return retry;
-  return { text, id: crypto.randomUUID(), ...(workerCwd && { workerCwd }) };
+  return { text, id: requestId(), ...(workerCwd && { workerCwd }) };
 }
 
 const tabs = new Set(["trace", "memory", "today", "versions", "settings", "debug"]);
@@ -173,10 +178,26 @@ export function clubMembers(settings, data, seen) {
       t.preview = job?.report?.text || job?.output || reply?.text || job?.goal || t.title;
       t.busy = t.jobs.some(j => j.status === "running");
       t.waiting = !job && (!reply || reply.status === "pending");
+      t.active = t.busy || t.waiting || t.jobs.some(j => j.status === "queued");
       t.latest = t.jobs.at(-1);
     }
   }
   return [...list.values()].sort((a, b) => (b.sessions[0]?.at || 0) - (a.sessions[0]?.at || 0));
+}
+
+// Filter whole threads so a match in a follow-up always reopens its original session.
+// A matching Worker with no sessions still belongs in the unfiltered directory.
+export function workerMatches({ worker, sessions }, runtime, query, filter) {
+  const q = query.trim().toLowerCase();
+  const exact = normalizedJobId(q);
+  const contains = text => text?.toLowerCase().includes(q);
+  const member = !q || !exact && [worker.name, worker.id, runtime].some(contains);
+  const matches = sessions.filter(t => {
+    if (filter === "unread" && !t.unread || filter === "active" && !t.active) return false;
+    if (exact) return t.jobs.some(j => j.id === exact);
+    return member || contains(t.title) || t.jobs.some(j => contains(j.goal) || contains(j.cwd));
+  });
+  return matches.length || (member && !filter) ? matches : undefined;
 }
 
 // PA and Shadow have one resident thread each. Their routes never consume a Worker ID.

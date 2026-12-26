@@ -127,12 +127,7 @@ export function dailyMemoryEditor(ctx) {
   ];
 }
 
-window.addEventListener("beforeunload", event => {
-  if ([...drafts.values()].some(d => d.dirty)) {
-    event.preventDefault();
-    event.returnValue = true;
-  }
-});
+export const hasMemoryDrafts = () => [...drafts.values()].some(d => d.dirty);
 
 export function fileWorkspace(root, ctx) {
   workspace ??= createWorkspace(root, ctx);

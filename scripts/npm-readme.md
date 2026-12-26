@@ -1,34 +1,42 @@
-# Pasa
+# Pasa · Personal Agent + Super Agent
 
-[English guide](https://github.com/ucasYToo/pasa#readme) · [中文指南](https://github.com/ucasYToo/pasa/blob/main/README.zh-CN.md)
+[English guide](https://github.com/ucasYToo/pasa#readme) · [中文指南](https://github.com/ucasYToo/pasa/blob/main/README.zh-CN.md) · [GitHub Releases](https://github.com/ucasYToo/pasa/releases)
 
-Keep chatting while your primary agent delegates work, Shadow checks progress and the result comes back to you. Follow the handoff in Pasa Club. The local console supports English and Chinese.
+**Hand off a task and keep chatting.** Pasa coordinates Codex, Claude Code and DeepSeek Harness on your machine. A Worker runs the job in the background, Shadow reviews it and your primary agent brings the result back to the same chat. Open Pasa Club to follow the execution trace.
 
-## Quick start
+## Try it without a model account
 
 Use Node.js 22.13+ and npm 10+ on macOS or Linux.
 
 ```sh
-npm install --global pasa-cli
-pasa --demo
+npx --yes pasa-cli --demo
 ```
 
-Open the local URL and send `/job Count items: tea, juice, water` in Pasa Club → Pasa → Chat. The demo runs in memory with simulated agents. Stop it with Ctrl+C.
+Open the printed URL, select **Try a task** and press **Enter**. The simulated agents count three items and show you the handoff. **Ctrl+C** stops the demo and discards its data.
 
-For a persistent instance, sign in to Codex on this machine, then run the following in a dedicated working directory.
+## Run with Codex
+
+Sign in to Codex on this machine. Start in a dedicated directory to keep jobs, settings and Markdown memory between runs.
 
 ```sh
+npm install --global pasa-cli
 mkdir -p "$HOME/pasa-home"
 cd "$HOME/pasa-home"
 pasa --web
 ```
 
-Use **Set up in chat** to add a Worker. Real agents may send context to your model provider and use your account quota. Keep the console private. See [setup](https://github.com/ucasYToo/pasa/blob/main/docs/en/Setup.md) and [messaging](https://github.com/ucasYToo/pasa/blob/main/docs/en/IM.md).
+Choose **Set up in chat → Preview setup → Add Reviewer → Try a first task**. Send each draft with **Enter**. The reviewer should catch the ticket total of 25 and PA should report **20**. Keep the terminal open while Pasa runs. Stop it with **Ctrl+C** or `pasa stop` on the default port.
+
+Real agents send context to the model provider and use account quota. Keep the admin console private. [Setup in chat](https://github.com/ucasYToo/pasa/blob/main/docs/en/Setup.md) · [Runtimes](https://github.com/ucasYToo/pasa/blob/main/docs/en/Runtimes.md) · [WeChat, Telegram, Feishu and Lark](https://github.com/ucasYToo/pasa/blob/main/docs/en/IM.md)
+
+On a trusted private network, use `pasa --web --host 0.0.0.0 --password` and enter a password when prompted. For internet access, [use an HTTPS reverse proxy](https://github.com/ucasYToo/pasa/blob/main/docs/en/Reference.md#remote-console).
 
 ## 中文快速开始
 
-安装后用 `pasa --demo` 离线体验，在 Pasa Club 里给 Pasa 发送 `/job 清点物品：苹果、橘子、葡萄`。可在顶栏切换中文。按 Ctrl+C 退出，演示数据会清空。
+在 macOS 或 Linux 上准备 Node.js 22.13+ 和 npm 10+，运行 `npx --yes pasa-cli --demo`。打开终端显示的网址，点顶栏的 **中文**，在概览点 **试着派活**，按 **Enter** 发送。模拟 Worker 清点物品，影子复核，主助手回报 **3 项**。演示无需登录，按 **Ctrl+C** 退出后清空。
 
-在本机登录 Codex，进入单独的工作目录运行 `pasa --web`，从概览的「聊聊设置」创建第一位 Worker。真实运行时会消耗模型额度，可能向供应方发送上下文。请勿公开控制台。详见[初次设置](https://github.com/ucasYToo/pasa/blob/main/docs/Setup.md)。
+要用真实模型，先在本机登录 Codex，按上面的安装命令在单独目录启动 `pasa --web`。依次点「聊聊设置 → 看看推荐配置 → 添加审阅搭档 → 试派第一个任务」，每次按 **Enter** 发出草稿，看看主助手能否把示例中的 25 张票纠正为 **20 张**。真实调用会向模型服务商发送上下文并消耗账号额度。在可信内网可用 `pasa --web --host 0.0.0.0 --password` 启动，公网访问请[配置 HTTPS 反向代理](https://github.com/ucasYToo/pasa/blob/main/docs/Reference.md#远程管理后台)。
 
-MIT · [Third-party notices](https://github.com/ucasYToo/pasa/blob/main/THIRD-PARTY-NOTICES.txt)
+[对话设置](https://github.com/ucasYToo/pasa/blob/main/docs/Setup.md) · [切换运行时](https://github.com/ucasYToo/pasa/blob/main/docs/Runtimes.md) · [连接 IM](https://github.com/ucasYToo/pasa/blob/main/docs/IM.md)
+
+[MIT](https://github.com/ucasYToo/pasa/blob/main/LICENSE) · [Third-party notices](https://github.com/ucasYToo/pasa/blob/main/THIRD-PARTY-NOTICES.txt)

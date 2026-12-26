@@ -1,12 +1,13 @@
 import { t as tr, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
-import { clubPath, clubRequest } from "./club-model.js";
-import { activeJobsTable, summarize } from "./admin.js";
+import { clubPath, clubRequest, displayId, normalizedJobId } from "./club-model.js";
+import { activeJobsTable, settingsHint, summarize } from "./admin.js";
 import { avatarKey } from "./crew.js";
 
 const clock = at => new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
 const cost = n => n == null ? tr("未记录", "unavailable") : n > 0 && n < .0001 ? "< $0.0001" : "$" + Number(n.toFixed(4));
 const busy = j => j.status === "running" || j.status === "queued";
+const jobPath = j => j.workerId ? clubPath(j.workerId, j.id) : "tasks/" + encodeURIComponent(j.id);
 
 function constellation(ctx) {
   const { data, current, div, el, link, icon, portrait, online } = ctx;
@@ -92,12 +93,12 @@ function history(ctx, jobs) {
   const messages = data.messages.filter(m => m.role !== "worker").slice(-4).reverse();
   const list = (title, dest, items, empty) => div("console-card activity-list",
     div("bar", el("h2", "grow", title), link(dest, tr("查看全部", "View all"), icon("forward"))),
-    items.length ? items : div("nothing", icon(dest), hint(empty)));
+    items.length ? items : div("nothing", icon(dest === "chat" ? "chat" : "tasks"), hint(empty)));
   const team = current?.active.workers || [];
   const excerpt = s => el("span", "excerpt", s?.replace(/\s+/g, " ").slice(0, 160));
   return div("history-grid", list(tr("最近任务", "Recent tasks"), "tasks/list", jobs.slice(0, 4).map(j => {
     const i = team.findIndex(w => w.id === j.workerId);
-    return link(j.workerId ? clubPath(j.workerId, j.id) : "tasks/" + encodeURIComponent(j.id), i < 0 ? icon("bot") : portrait(team[i], i),
+    return link(jobPath(j), i < 0 ? icon("bot") : portrait(team[i], i),
       div("grow", excerpt(j.goal), hint([j.id.replace(/^j(?=\d+$)/, "#"), team[i]?.name || j.workerId].filter(Boolean).join(" · "))),
       ctx.status(ctx.jobProgress(j)), hint(clock(j.updatedAt)));
   }), tr("还没有结束的任务", "No completed tasks yet")),
@@ -105,9 +106,15 @@ function history(ctx, jobs) {
     const trace = m.traceId && ctx.traces.some(t => t.traceId === m.traceId);
     const pic = m.role === "pa" || m.role === "shadow" ? portrait({ avatar: roleAvatar(current?.active, m.role) }) :
       el("span", "who", ctx.titles[m.role] || m.role);
-    return link(trace ? "sessions/" + encodeURIComponent(m.traceId) : "chat", pic, div("grow", excerpt((m.role === "user" && clubRequest(m.text)?.text) || m.text || tr("正在回复…", "Replying…")),
+    const message = ctx.button("recent-message", () => ctx.openChat(m), pic, div("grow", excerpt((m.role === "user" && clubRequest(m.text)?.text) || m.text || tr("正在回复…", "Replying…")),
       hint((ctx.titles[m.role] ?? m.role) + " · " + (m.kind === "schedule" ? tr("定时", "Scheduled") : m.channel === "web" ? "Web" : ctx.destinations[m.channel] || m.channel || tr("本机", "Local")) + (m.quiet ? tr(" · 静默", " · Quiet") : ""))),
-      hint(clock(m.at)), trace && icon("traces"));
+      hint(clock(m.at)));
+    const inspect = trace && link("sessions/" + encodeURIComponent(m.traceId), icon("traces"));
+    if (inspect) {
+      inspect.title = tr("查看轨迹", "View trace");
+      inspect.setAttribute("aria-label", inspect.title + " · " + clock(m.at));
+    }
+    return div("recent-chat", message, inspect);
   }), tr("本次启动还没有消息", "No messages since startup")));
 }
 
@@ -118,7 +125,12 @@ export function renderOverview(root, ctx) {
     .sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
   const preview = data.runtime === "fake-echo" && ctx.current?.preview;
   const first = data.bootstrapWorkerId && !data.jobs.some(job => job.workerId === data.bootstrapWorkerId);
-  const start = preview ? div("welcome-strip", ctx.portrait({ avatar: roleAvatar(ctx.current?.active, "pa") }),
+  const sample = preview && recent.find(j => j.deliveredAt && j.traceId);
+  const start = sample ? div("welcome-strip", icon("traces"),
+    div("grow", el("strong", "", tr("离线试用", "Offline preview")),
+      el("span", "", tr("看看 PA 如何派活、收到回报并回复你。退出后试用数据会清空。", "Follow the assignment and PA’s reply. The demo resets on exit."))),
+    link("sessions/" + encodeURIComponent(sample.traceId), tr("查看轨迹", "View trace"), displayId(sample.id), icon("arrow")))
+    : preview ? div("welcome-strip", ctx.portrait({ avatar: roleAvatar(ctx.current?.active, "pa") }),
     div("grow", el("strong", "", tr("离线试用", "Offline preview")),
       el("span", "", tr("用模拟任务看看派活和交付过程。退出服务后试用数据会清空。", "Follow a simulated task from dispatch to delivery. This preview resets when you stop the service."))),
     button("secondary", () => ctx.fill(tr("/job 清点物品：苹果、橘子、葡萄", "/job Count items: tea, juice, water")), tr("试着派活", "Try a task"), icon("arrow")))
@@ -130,6 +142,12 @@ export function renderOverview(root, ctx) {
     link("chat", first ? tr("去派活", "Try a task") : tr("聊聊设置", "Set up in chat"), icon("arrow")));
   const chat = link("chat", icon("chat"), tr("去对话", "Open chat"));
   chat.className = "secondary";
+  const interrupted = data.jobs.filter(j => j.status === "interrupted").sort((a, b) => b.updatedAt - a.updatedAt);
+  const recovery = interrupted.length && link("tasks/interrupted", icon("info"),
+    div("grow", el("strong", "", tr("有任务中断", "Interrupted work") + " · " + interrupted.length),
+      el("span", "excerpt", interrupted[0].goal)),
+    tr("查看任务", "Review tasks"), icon("arrow"));
+  if (recovery) recovery.className = "recovery-link";
   const active = running.length && div("console-card", div("block-title", el("h2", "", tr("运行与排队", "Running & queued")),
     el("span", "count", running.length), div("grow"), link("tasks/list", tr("全部任务", "All tasks"), icon("arrow"))), activeJobsTable(ctx, running.slice(0, 4)));
   // Keep the stage mounted while new trace events change the counters.
@@ -137,7 +155,10 @@ export function renderOverview(root, ctx) {
     div("page-title", el("h1", "grow", tr("运行概览", "Overview")), chat, button("primary", ctx.assign, icon("add"), tr("委托任务", "Assign task"))),
     div("overview-notices"), div("studio-top"), div("overview-feed"));
   const notices = root.querySelector(".overview-notices");
-  notices.replaceChildren(...[ctx.settingsNotice(), active].filter(Boolean));
+  const noticesNext = [ctx.settingsNotice(), recovery, active, start].filter(Boolean);
+  if (notices.childElementCount !== noticesNext.length || noticesNext.some((n, i) => !n.isEqualNode(notices.children[i]))) {
+    notices.replaceChildren(...noticesNext);
+  }
   notices.hidden = !notices.childElementCount;
   const top = root.querySelector(".studio-top");
   const scene = constellation(ctx);
@@ -153,45 +174,133 @@ export function renderOverview(root, ctx) {
     if (!top.lastChild.isEqualNode(next)) top.lastChild.replaceWith(next);
   }
   const feed = root.querySelector(".overview-feed");
-  const items = [start, history(ctx, recent)].filter(Boolean);
+  const items = start && !recent.length && !data.messages.length ? [] : [history(ctx, recent)];
+  feed.hidden = !items.length;
   if (feed.childElementCount !== items.length || items.some((item, i) => !item.isEqualNode(feed.children[i]))) {
     feed.replaceChildren(...items);
   }
 }
 
-export function openJump({ pages, data, current, el, div, icon, hint, link, portrait }) {
+// Use the same destinations as Club and Tasks. Only search labels and task goals here.
+export function jumpEntries({ pages, symbols, data, current }) {
+  const nav = { overview: "grid", workers: "bot", tasks: "clock", chat: "chat", roster: "team", "club-search": "search", ...symbols };
+  const names = { ...pages,
+    "tasks/list": tr("运行记录", "Run history"), "shadow-agent": tr("影子对话", "Shadow chat"),
+    "shadow-agent/settings": tr("影子设置", "Shadow settings"), heartbeat: tr("新建影子心跳", "New Shadow heartbeat"),
+  };
+  const aliases = {
+    settings: "settings model effort debug cwd 工作目录 设置 推理强度",
+    network: "password remote access port host HTTPS proxy 密码 登录 远程访问 代理 监听",
+    channels: "IM WeChat Telegram Feishu Lark bot 微信 飞书 消息渠道",
+    observation: "hooks 本地任务 采集 Codex Claude DSH DeepSeek", service: "npm autostart start at login 登录自启动 开机自启动 升级 关闭",
+    "tasks/list": "history jobs 历史记录 任务列表", tasks: "schedules 定时任务",
+    roster: "workers add create 创建 新建 添加", prompts: "PA settings 人格 提示词", "shadow-agent/settings": "prompt 提示词",
+    "club-search": "messages sessions 消息 会话", chat: "Pasa 对话",
+  };
+  const team = current?.active?.workers ?? [];
+  const workers = new Map(team.map(w => [w.id, w.name]));
+  const entries = [];
+  const favorites = ["chat", "tasks/list", "roster", "channels", "observation", "service"];
+  function page(to, group) {
+    entries.push({ to, title: names[to], group, detail: settingsHint(to), icon: nav[to] || (to === "tasks/list" ? "list" : "shadow"), alias: aliases[to] });
+  }
+  for (const to of favorites) page(to, tr("常用入口", "Shortcuts"));
+  const jobs = [...data.jobs].sort((a, b) => b.updatedAt - a.updatedAt).map(j => ({
+    to: jobPath(j), title: j.goal, jobId: j.id, icon: "tasks", group: tr("最近任务", "Recent tasks"),
+    detail: [displayId(j.id), workers.get(j.workerId) || j.workerId].filter(Boolean).join(" · "),
+  }));
+  entries.push(...jobs.slice(0, 3));
+  team.forEach((worker, index) => entries.push({ to: clubPath(worker.id), title: worker.name, group: "Worker",
+    detail: worker.id, worker, index }));
+  for (const to of Object.keys(names)) {
+    if (!favorites.includes(to)) page(to, settingsHint(to) ? tr("设置", "Settings") : tr("页面", "Pages"));
+  }
+  return entries.concat(jobs.slice(3));
+}
+
+export function findJumps(entries, query) {
+  const q = query.trim().toLowerCase();
+  const id = normalizedJobId(q);
+  if (id) return entries.filter(item => item.jobId === id);
+  if (!q) return entries.slice(0, 40);
+  const words = q.split(/\s+/);
+  const score = item => item.title.toLowerCase() === q || item.to === q ? 0 : item.title.toLowerCase().includes(q) ? 1 : 2;
+  return entries.filter(item => {
+    const haystack = [item.title, item.to, item.detail, item.alias, item.jobId].join(" ").toLowerCase();
+    return words.every(word => haystack.includes(word));
+  }).sort((a, b) => score(a) - score(b)).slice(0, 40);
+}
+
+export function openJump(ctx) {
+  const { el, div, icon, hint, link, button, portrait } = ctx;
+  const entries = jumpEntries(ctx);
   const search = el("input");
-  search.placeholder = tr("查找页面、Worker 或任务", "Find a page, Worker or task");
+  search.placeholder = tr("找设置、成员或任务编号…", "Find settings, people or tasks by ID…");
+  search.autocomplete = "off";
   search.setAttribute("aria-label", search.placeholder);
+  search.setAttribute("role", "combobox");
+  search.setAttribute("aria-expanded", "true");
+  search.setAttribute("aria-controls", "jump-options");
+  search.setAttribute("aria-autocomplete", "list");
   const results = div("jump-results");
+  results.id = "jump-options";
+  results.setAttribute("role", "listbox");
+  const close = button("jump-close", () => dialog.close(), icon("close"));
+  close.title = tr("关闭", "Close");
+  close.setAttribute("aria-label", close.title);
   const dialog = el("dialog", "studio-dialog jump-dialog",
-    div("bar", icon("search"), search, el("kbd", "", "ESC")), results);
+    div("bar", icon("search"), search, close), results,
+    el("footer", "", el("kbd", "", "↑ ↓"), tr("选择", "Select"), el("kbd", "", "Enter"), tr("打开", "Open"),
+      el("kbd", "", "Esc"), tr("关闭", "Close")));
   dialog.setAttribute("aria-label", tr("快速查找", "Quick search"));
-  const entries = [
-    ...["overview", "workers", "tasks", "settings"].map(k => [k, pages[k], tr("页面", "Pages")]),
-    ...(current?.settings.workers || []).map((w, i) => ["club/" + encodeURIComponent(w.id), w.name, w.id, portrait(w, i)]),
-    ...Object.entries(pages).filter(([k]) => !document.querySelector('.topnav a[href="#' + k + '"]')).map(([k, v]) => [k, v, tr("功能", "Actions")]),
-    ...data.jobs.map(j => [j.workerId ? clubPath(j.workerId, j.id) : "tasks/" + encodeURIComponent(j.id), j.goal, j.id]),
-  ];
+  let rows, selected;
+  function select(next) {
+    rows[selected]?.setAttribute("aria-selected", "false");
+    selected = next;
+    const item = rows[selected];
+    if (!item) return search.removeAttribute("aria-activedescendant");
+    item.setAttribute("aria-selected", "true");
+    search.setAttribute("aria-activedescendant", item.id);
+    item.scrollIntoView({ block: "nearest" });
+  }
   function update() {
-    const q = search.value.trim().toLowerCase();
-    const rows = entries.filter(([to, label, id]) => (to + " " + label + " " + id).toLowerCase().includes(q))
-      .slice(0, 40).map(([to, label, id, pic]) => {
-        const item = link(to, pic || icon("up-right"), el("span", "excerpt grow", label), hint(id));
-        item.onclick = () => dialog.close();
-        return item;
-      });
-    results.replaceChildren(...rows.length ? rows : [div("nothing", tr("没有匹配项", "No matches"))]);
+    const list = findJumps(entries, search.value);
+    const children = [];
+    rows = list.map(({ to, title, group, detail, icon: symbol, worker, index }, i) => {
+      if (!search.value.trim() && list[i - 1]?.group !== group) {
+        const label = el("strong", "jump-group", group);
+        label.setAttribute("aria-hidden", "true");
+        children.push(label);
+      }
+      const caption = detail || (search.value.trim() && group);
+      const item = link(to, worker ? portrait(worker, index) : icon(symbol), el("span", "excerpt grow", title), caption && hint(caption));
+      item.id = "jump-" + i;
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      item.onclick = () => dialog.close();
+      children.push(item);
+      return item;
+    });
+    selected = -1;
+    results.replaceChildren(...children.length ? children : [div("nothing", tr("没有匹配项", "No matches"))]);
+    results.scrollTop = 0;
+    select(0);
   }
   search.oninput = update;
-  dialog.onkeydown = e => {
-    const links = [...results.children].filter(n => n.href);
-    if (e.key === "Enter" && e.target === search) { e.preventDefault(); links[0]?.click(); }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+  search.onkeydown = e => {
+    if (e.isComposing || e.keyCode === 229 || !rows.length) return;
+    if (e.key === "Enter") {
       e.preventDefault();
-      const n = links.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1);
-      (links[n] ?? search).focus();
+      rows[selected].click();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      select((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
     }
+  };
+  dialog.onclick = e => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
   };
   dialog.onclose = () => dialog.remove();
   update();

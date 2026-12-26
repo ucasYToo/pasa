@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sign in to Pasa</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/login.css">
+  <script defer src="/login.js"></script>
+</head>
+<body>
+  <main>
+    <button id="language" type="button" lang="zh-CN">中文</button>
+    <div class="orbit" aria-hidden="true"><img src="/favicon.svg" width="54" height="54" alt=""></div>
+    <h1>Sign in to Pasa</h1>
+    <p id="host"></p>
+    <p id="warning" hidden></p>
+    <noscript>Enable JavaScript to sign in. 请开启 JavaScript 后登录。</noscript>
+    <form action="/api/login" method="post">
+      <label for="password">Console password</label>
+      <div class="field">
+        <input id="password" name="password" type="password" autocomplete="current-password" required
+               autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="warning error">
+        <button type="button" id="reveal" aria-controls="password">Show</button>
+      </div>
+      <p id="error" role="alert"></p>
+      <button type="submit" disabled>Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

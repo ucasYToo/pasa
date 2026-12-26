@@ -430,6 +430,63 @@ export function renderSession(root, ctx, headingRoot) {
   }
 }
 
+const settingHints = {
+  settings: t("模型、目录与调试", "Models, folder & debug"),
+  channels: t("微信、飞书与通知", "Chat apps & notifications"),
+  service: t("自启动、更新与停止", "Startup, updates & stop"),
+  recall: t("定时或立即整理", "Daily or manual review"),
+  background: t("定时任务与影子心跳", "Schedules & heartbeats"),
+  goals: t("文件与关键词", "Files & keywords"),
+  observation: t("Hook 与本机会话", "Hooks & local sessions"),
+  plugins: t("已加载的插件", "Loaded plugins"),
+  network: t("端口与访问范围", "Port & access"),
+  pack: t("规划中", "Planned"),
+};
+export const settingsHint = id => Object.hasOwn(settingHints, id) ? settingHints[id] : "";
+
+export function renderSettingsNav(sub, { route, sections, symbols, el, link, icon }) {
+  let select = sub.querySelector("select");
+  if (!select) {
+    const system = new Set(Object.keys(sections));
+    const general = ["settings", "channels", "service"];
+    const tasks = ["background", "recall", "goals", "observation"];
+    for (const id of [...general, ...tasks, "pack"]) system.delete(id);
+    const groups = [
+      [t("常用设置", "General"), general],
+      [t("任务与记忆", "Tasks & memory"), tasks],
+      [t("系统", "System"), [...system, "pack"]],
+    ];
+    sub.setAttribute("role", "navigation");
+    sub.setAttribute("aria-label", t("实例设置", "Instance settings"));
+    select = el("select", "settings-picker");
+    select.setAttribute("aria-label", t("切换设置页面", "Choose a settings page"));
+    select.onchange = () => { location.hash = select.value; };
+    for (const [name, ids] of groups) {
+      const group = el("optgroup");
+      group.label = name;
+      for (const id of ids) {
+        if (!Object.hasOwn(sections, id)) continue;
+        if (!group.firstChild) {
+          select.append(group);
+          sub.append(el("strong", "", name));
+        }
+        const hint = settingsHint(id);
+        const option = el("option", "", sections[id]);
+        option.title = hint;
+        option.value = id;
+        group.append(option);
+        sub.append(link(id, icon(symbols[id]), el("span", "", sections[id], hint && el("small", "", hint))));
+      }
+    }
+    sub.append(select);
+  }
+  select.value = route;
+  sub.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const active = sub.querySelector('a[href="#' + route + '"]');
+  active.setAttribute("aria-current", "page");
+  active.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 let loginPending = false;
 
 function autostartCard(ctx) {
@@ -438,6 +495,7 @@ function autostartCard(ctx) {
   const unavailable = {
     platform: t("支持 macOS 和使用 systemd 用户服务的 Linux。", "Available on macOS and Linux with a systemd user manager."),
     temporary: t("登录自启动需要持久化实例和固定端口。", "Start at login requires persistent data and a fixed port."),
+    password: t("请用 --password-file 启动再设置自启动。Pasa 不保存输入或环境变量中的密码。", "Launch with --password-file to enable start at login. Pasa does not save passwords entered at the prompt or supplied by environment variables."),
     systemd: t("未检测到当前用户的 systemd 服务。", "No systemd user manager detected for this account."),
     conflict: t("已有同名登录项或文件被修改，请先检查。Pasa 会保留原文件。", "A login item conflicts or has been edited. Review it first. Pasa will leave it untouched."),
     access: t("读取失败，请检查当前用户的登录项权限。", "Could not read login items. Check permissions for this account."),
@@ -608,26 +666,44 @@ function renderObservation(root, ctx) {
 
 export function renderConfig(root, ctx) {
   const { data, route, current, div, el, link, hint, badge, icon } = ctx;
-  if (route === "observation" && data.observation) return renderObservation(root, ctx);
+  if (route === "observation") {
+    if (data.observation) return renderObservation(root, ctx);
+    return root.replaceChildren(el("h1", "", t("本地观察", "Local observation")),
+      hint(ctx.lastRefresh ? t("当前服务未提供观察设置。", "Observation settings are unavailable on this service.") : t("正在读取设置…", "Loading settings…")));
+  }
   const active = current?.active;
-  const state = id => data.plugins.includes(id) ? t("已加载", "Loaded") : t("未启用", "Disabled");
+  if (route === "background") {
+    const count = pa => {
+      const total = active?.schedules?.filter(rule => rule.enabled && !!rule.notification === pa).length;
+      return total == null ? t("未报告", "Not reported") : t(total + " 项已启用", "{0} enabled", total);
+    };
+    root.replaceChildren(div("page-title", el("h1", "grow", t("后台任务", "Background tasks")),
+      link("tasks/list", t("查看运行记录", "View run history"), icon("arrow"))),
+      info(ctx, [
+        [t("执行方式", "Execution"), t("本机只读", "Local, read only")],
+        [t("最大并发", "Concurrency"), data.workerConcurrency ? data.workerConcurrency + t(" 个独立会话", " independent sessions") : t("未报告", "Not reported")],
+        [t("PA 定时任务", "PA schedules"), count(true)], [t("影子心跳", "Shadow heartbeat"), count(false)],
+      ]),
+      div("console-card config-note",
+        hint(t("定时任务交给 PA，心跳唤醒影子巡查。", "Scheduled requests go to PA. Heartbeats wake Shadow for a check.")),
+        link("tasks/schedule", t("管理定时规则", "Manage schedules"), icon("arrow")),
+        link("tasks/heartbeat", t("新建影子心跳", "New Shadow heartbeat"), icon("arrow"))),
+      div("console-card config-note",
+        hint(t("在 Worker 设置里选择运行时、工作目录和超时。", "Choose a runtime, working directory and timeout for each Worker.")),
+        link("roster", t("配置 Worker", "Configure Workers"), icon("arrow"))));
+    return;
+  }
   const entries = {
-    observation: [t("本地观察", "Local observation"), [
-      [t("Hook 采集", "Hook collection"), state("observer-hooks")], [t("来源识别与归并", "Source matching"), state("session-observer")],
-      [t("会话巡查", "Session checks"), state("shadow-triggers")], [t("向 PA 共享状态", "Share status with PA"), active?.shadow.shareActivity ? t("已开启", "On") : t("关闭", "Off")],
-    ], t("只有显式授权的 Claude Code 工作区可通过临时启动器采集。观察不授予接管权限。采集插件需在启动模板中配置。", "Only explicitly authorized Claude Code workspaces can be observed through the temporary launcher. Observation grants no control. Configure the collection plugin in the launch template."), "shadow", t("状态共享设置", "Sharing settings")],
-    background: [t("后台任务", "Background tasks"), [
-      [t("执行方式", "Execution"), t("本机只读", "Local, read only")], [t("最大并发", "Concurrency"), data.workerConcurrency ? data.workerConcurrency + t(" 个独立会话", " independent sessions") : t("未报告", "Not reported")], [t("待处理批准", "Pending approvals"), t("未接入审批插件", "No approval plugin")],
-      [t("PA 定时任务", "PA schedules"), link("tasks/schedule", (active?.schedules?.filter(r => r.enabled && r.notification).length ?? 0) + t(" 项已启用", " enabled"))],
-      [t("影子心跳", "Shadow heartbeat"), link("tasks/schedule", (active?.schedules?.filter(r => r.enabled && !r.notification).length ?? 0) + t(" 项已启用", " enabled"))],
-      ["Webhook", t("未开放", "Unavailable")],
-    ], t("已中断的任务需要手动恢复。新任务根据 Worker 设置选择执行成员、工作目录和超时。", "Interrupted tasks must be resumed manually. New tasks use the assigned Worker’s directory and timeout settings."), "roster", t("配置 Worker", "Configure Workers")],
     network: [t("网络", "Network"), [
-      [t("管理地址", "Console address"), location.origin], [t("控制台访问范围", "Console access"), t("仅这台电脑", "This host only")], [t("消息渠道", "Channels"), ctx.online ? channelSummary(data, active).text : t("状态未知", "Status unknown")], ["Pack", t("未开放", "Unavailable")],
+      [t("管理地址", "Console address"), location.origin],
+      [t("监听地址", "Listen address"), data.webAccess?.host ?? "127.0.0.1"],
+      [t("控制台访问范围", "Console access"), data.webAccess?.origin ? t("HTTPS 反向代理", "HTTPS reverse proxy")
+        : data.webAccess?.host === "0.0.0.0" ? t("全部 IPv4 网卡", "All IPv4 interfaces") : t("仅这台电脑", "This host only")],
+      [t("密码登录", "Password login"), data.webAccess ? t("已开启", "Enabled") : t("未开启", "Off")],
     ], t("本机 Web 可同时接入多个私聊。微信和 Telegram 由 Pasa 主动收取消息，无需公网地址。飞书和 Lark 需准备接收推送的公网 HTTPS 地址，只转发消息回调，勿公开控制台。", "Connect multiple direct chats. Pasa polls WeChat and Telegram without a public address. Feishu and Lark need a public HTTPS endpoint. Forward only the message callback and keep the console private."), "channels", t("设置消息渠道", "Channel settings")],
     service: [t("服务与账号", "Service & accounts"), [
       [t("本地服务", "Local service"), ctx.online ? t("已连接", "Connected") : t("重连中", "Reconnecting")], [t("主动通知", "Notifications"), active ? channelDestinations(active).defaultLabel : t("读取中", "Loading")],
-      [t("消息渠道", "Channels"), link("channels", t("查看连接与上下文", "View connections and context"))], [t("模型账号", "Model accounts"), t("由本机运行时管理", "Managed by local runtimes")],
+      [t("消息渠道", "Channels"), ctx.online ? channelSummary(data, active).text : t("状态未知", "Status unknown")], [t("模型账号", "Model accounts"), t("由本机运行时管理", "Managed by local runtimes")],
     ], t("默认与本机 Web 共用 PA 会话和记忆。添加私聊时可以选择独立上下文。模型登录和授权需在对应运行时中完成。", "Direct chats share the Web PA session and memory by default. You can isolate each chat when adding it. Sign in and authorize each model in its runtime."), "channels", t("查看账号绑定", "View linked accounts")],
   };
   if (route === "pack") {
@@ -644,10 +720,13 @@ export function renderConfig(root, ctx) {
   }
   const [title, fields, note, target, action] = entries[route];
   root.replaceChildren(div("page-title", el("h1", "grow", title),
-    route === "service" && data.service && ctx.button("secondary stop-action", ctx.stopService, icon("power"), t("停止 Pasa", "Stop Pasa"))), info(ctx, fields),
-    div("console-card config-note", hint(note), link(target, action, icon("arrow"))));
+    route === "service" && data.service && ctx.button("secondary stop-action", ctx.stopService, icon("power"), t("停止 Pasa", "Stop Pasa"))));
   if (route === "service" && data.autostart) root.append(autostartCard(ctx));
   if (route === "service" && data.updates) root.append(updateCard(ctx));
+  if (route === "network") root.append(div("console-card config-note", icon("tree"),
+    hint(data.webAccess ? t("登录有效期为 12 小时。退出登录不会停止服务。HTTP 未加密，公网访问请使用 HTTPS 反向代理。", "Sign-in lasts 12 hours. Signing out leaves Pasa running. HTTP is unencrypted. Use an HTTPS reverse proxy for internet access.")
+      : t("在可信内网远程管理，可用 pasa --web --host 0.0.0.0 --password 启动。公网访问请使用 HTTPS 反向代理。", "For remote access on a trusted network, start with pasa --web --host 0.0.0.0 --password. Use an HTTPS reverse proxy for internet access."))));
+  root.append(info(ctx, fields), div("console-card config-note", hint(note), link(target, action, icon("arrow"))));
 }
 
 // A trace can contain several actors. The root identifies the logical session.
