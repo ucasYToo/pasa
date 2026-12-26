@@ -161,14 +161,7 @@ export const createAssistantPlugin = (shadowKey = sessionServiceKey) => definePl
     function instructions(): string {
       const base = assistantInstructions(persona(), allowModelDispatch, !!manage?.workspace);
       if (!allowModelDispatch) return base;
-      const roster = (manage?.workers?.() ?? executor.workers)
-        ?.map(w => ({
-          id: w.id, name: w.name, role: w.instructions.slice(0, 300),
-          ...("capabilities" in w && { capabilities: w.capabilities }),
-        }));
-      return base
-        + (roster ? "\n本轮可用成员：" + JSON.stringify(roster) : "")
-        + (reactive ? "" : "\nShadow 已关闭，请勿发起 shadow 请求，无从确认时直接询问用户。");
+      return reactive ? base : base + "\nShadow 已关闭，请勿发起 shadow 请求，无从确认时直接询问用户。";
     }
 
     let queue: JobQueue | undefined;

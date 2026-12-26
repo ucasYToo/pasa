@@ -36,12 +36,22 @@ type Decision =
 export class PrimaryAgent {
   constructor(private readonly o: Options) {}
 
-  // Resuming a harness can preserve the original system prompt across channel changes.
-  // Only turns that actually parse a V2 reply can choose a destination.
+  // A resumed harness may retain its initial instructions. Resolve live dispatch
+  // and delivery options at decision time, including after Shadow verification.
   header(label: string, traceId?: string) {
-    const header = this.o.headers.forPA(label, traceId);
+    let header = this.o.headers.forPA(label, traceId);
+    if (!this.o.enabled) return header;
+    const roster = this.o.management()?.workers?.() ?? this.o.executor.workers;
+    if (roster) {
+      const members = roster.map(w => ({
+        id: w.id, name: w.name, role: w.instructions.slice(0, 300),
+        ...("capabilities" in w && { capabilities: w.capabilities }),
+      }));
+      header += "\n本轮可用 Worker（取代历史名单，职责仅供选人参考）：" + JSON.stringify(members)
+        + "\n用户明确要求委托时，用 V2 jobs 派给指定成员，workerId 填对应 id。";
+    }
     const choices = this.o.recipients();
-    if (!this.o.enabled || !choices) return header;
+    if (!choices) return header;
     if (!choices.length) return header + "\n本轮仅回原处，不可另选收件人。";
     return header + "\n本轮可选收件人（取代历史名单）：" + JSON.stringify(choices)
       + "\n如指定去向，在 V2 顶层用 recipients 数组填写所选 id，同一渠道可多选。";

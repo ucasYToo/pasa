@@ -10,7 +10,7 @@ Pasa supports [v1](../../README.md#pa-reply-protocol-v1) and [v2](../../README.m
 
 ## Turn input boundaries
 
-Plugins supply stable role instructions and the protocol through the runtime's instruction interface. The source, job numbers, optional recipients, memory, and delegation constraints are updated for each turn. In this example, Lin asks via Web whether to take an umbrella tomorrow. The host reports that the latest job is 3 and numbering starts at 4.
+Plugins supply stable role instructions and the protocol through the runtime's instruction interface. The source, job numbers, available Workers, optional recipients, memory and delegation constraints are updated for each turn. PA sees the current roster on both incoming requests and follow-ups from Shadow. A newly created Worker is available without restarting PA. In this example, Lin asks via Web whether to take an umbrella tomorrow. The host reports that the latest job is 3 and numbering starts at 4.
 
 ```xml
 <system-reminder>

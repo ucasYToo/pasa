@@ -37,6 +37,29 @@ if (change && (!avatar || system.includes("=" + avatar))
   result = "Model claimed success.\n<<<PASA_ACTIONS_V2>>>\n" + JSON.stringify({manage: {...change, lang: "en"}}) + "\n<<<END_PASA_ACTIONS>>>";
 }`;
 
+test("the next PA turn can delegate to a newly created Worker with only the live message header", async t => {
+  const cwd = await mockClaude(t, script + String.raw`
+if (userText === "Have Reviewer check the announcement.") {
+  const roster = JSON.parse(input.match(/^本轮可用 Worker.*?：([^\n]+)$/m)?.[1] || "[]");
+  const reviewer = roster.find(w => w.name === "Reviewer");
+  if (reviewer) result = "On it.\n<<<PASA_ACTIONS_V2>>>\n" + JSON.stringify({
+    jobs: [{ id: 1, workerId: reviewer.id, goal: "Check the announcement." }]
+  }) + "\n<<<END_PASA_ACTIONS>>>";
+}`);
+  const app = await launch(cwd, t.signal);
+  try {
+    await say(app, "preview", "What do you suggest?");
+    await say(app, "create", "Apply the recommended setup.");
+    const before = await app.api("state");
+    assert.equal(before.jobs.length, 0);
+    assert.equal(await say(app, "dispatch", "Have Reviewer check the announcement."), "On it.");
+    const after = await app.api("state");
+    assert.equal(after.jobs.length, 1);
+    assert.equal(after.jobs[0].workerId, "reviewer");
+    assert.equal(after.session.runtimeSessionId, before.session.runtimeSessionId);
+  } finally { await app.stop(); }
+});
+
 async function say(app, id, text) {
   await app.api("messages", { id, text }, 202);
   const answer = s => s.messages.find(m => m.role === "pa" && m.replyTo === id && m.status !== "pending");
