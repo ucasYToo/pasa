@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { roleGuide, shadowStartupPaths } from "@pasa/core";
 import { startupNotes } from "../packages/core/dist/daily.js";
+import { parseReply } from "../packages/core/dist/reply.js";
 import { prepareRoleFiles } from "../packages/cli/dist/role-files.js";
 
 function roleHome(t) {
@@ -85,6 +86,41 @@ test("upgrades refresh managed instructions and skill but preserve the owner sec
   assert.equal(read(".claude/skills/pasa-manage/SKILL.md"), changed);
 });
 
+test("Mesh instructions travel with the PA workspace and demonstrate one valid read-only delegation", t => {
+  const { dir, read } = roleHome(t);
+  const get = prepareRoleFiles(dir, "pa", "codex", "skill");
+  const heading = "## Mesh ·";
+  const example = read("CLAUDE.md").split(heading)[1].split("## 启动与记忆")[0];
+  for (const field of [
+    "mesh.source", "requestId", "mesh.phase", "assess", "consult", "dispatch", "authorizedBy",
+    "dispatchError", "maxPermission", "full", "readOnly", "memory/notes/mesh.md",
+    "mesh.policy.reply", "release", "mesh.policy.rules", "proposedReply", "mesh.source.requestId",
+    "evidence", "owner (default)", "主人审核",
+  ]) {
+    assert.ok(example.includes(field), field);
+  }
+  assert.ok(read("AGENTS.md").includes(example));
+  const decision = JSON.parse(example.match(/^\{"requestId":.+\}$/m)[0]);
+  assert.deepEqual(decision, { requestId: "0123456789abcdef0123456789abcdef", decision: "owner" });
+  for (const runtime of ["claude", "codex", "deepseek"]) {
+    assert.equal(get(runtime).split(example).length, 2);
+  }
+  const finalAnswer = example.match(/^[^\n]+\n<<<PASA_ACTIONS_V2>>>\n[^\n]+\n<<<END_PASA_ACTIONS>>>$/m)[0];
+  const { jobs } = parseReply([{ type: "completed", finalAnswer }], "mesh-example");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].id, "j6");
+  assert.equal(jobs[0].workerId, "reviewer");
+  assert.equal(jobs[0].permission, "readOnly");
+  assert.equal(jobs[0].goal, "试用期是几天？");
+  for (const role of ["shadow", "worker"]) {
+    const other = roleHome(t);
+    const guide = prepareRoleFiles(other.dir, role, "claude", "skill")();
+    assert.ok(!guide.includes(heading));
+    assert.doesNotMatch(guide, /PASA_ACTIONS/);
+    if (role === "worker") assert.match(guide, /Mesh.*readOnly.*full/);
+  }
+});
+
 test("unmanaged files and symlinks are left alone and do not become startup instructions", t => {
   const { dir, read } = roleHome(t);
   writeFileSync(join(dir, "AGENTS.md"), "PRIVATE project notes");
@@ -106,6 +142,7 @@ test("a new runtime supplies its own entry and discovery root without inheriting
   const provider = { id: "studio", workspace: { entry: "STUDIO.md", skillRoots: [".studio/catalog/skills"] } };
   const get = prepareRoleFiles(dir, "pa", "studio", "---\nname: pasa-manage\n---\nSETTINGS", provider);
   assert.match(read("STUDIO.md"), /\.studio\/catalog\/skills\/pasa-manage\/SKILL.md/);
+  assert.match(read("STUDIO.md"), /## Mesh ·/);
   assert.match(read(".studio/catalog/skills/pasa-manage/SKILL.md"), /SETTINGS/);
   assert.throws(() => read("CLAUDE.md"), { code: "ENOENT" });
   assert.throws(() => read(".agents/skills/pasa-manage/SKILL.md"), { code: "ENOENT" });

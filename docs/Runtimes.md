@@ -42,7 +42,7 @@ npm start -- examples/deepseek.json
 
 | 插件 | 实际调用 | PA 与 Worker |
 | --- | --- | --- |
-| `runtime-codex` | Codex app-server | 通过独立 thread 执行，读写策略见项目 README |
+| `runtime-codex` | Codex app-server | 使用独立线程。默认只读，普通 Codex Worker 可单独[开启工作区写入](Workers.md#codex-工作区写入) |
 | `runtime-claude` | Claude Code 的 `--print --output-format stream-json` | PA 可禁用工具，Worker 仅请求 Read、Glob、Grep |
 | `runtime-deepseek` | DeepSeek Harness 的 `dsh --profile sdk` | PA 可禁用工具，Worker 请求 read、read_image、glob、grep，使用只读权限预设 |
 

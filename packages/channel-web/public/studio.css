@@ -266,3 +266,7 @@ main>.page.mf-page { --mf-blue:var(--iris) }
   .mast .health a span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 }
 @media(max-width:365px) { .mast .health a { max-width:18vw } }
+
+/* Leave room for Mesh without crowding the service and language controls. */
+@media(min-width:931px) and (max-width:1110px) { .mast .topnav a { padding-inline:7px; gap:4px } }
+@media(max-width:420px) { .mast .topnav a { padding-inline:clamp(3px,1.5vw,7px); font-size:12px } }

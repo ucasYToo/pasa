@@ -204,3 +204,72 @@ test("PA model usage points at its exact turn after a session change, excluding 
   assert.equal(rows[1].usage.inputTokens, 3);
   assert.equal(paTimeline(state, events, undefined, true).length, 3);
 });
+
+test("the PA timeline identifies Mesh as an external source, displays the blocked attempt and only the visible reply", () => {
+  const origin = { traceId: "visit", operation: "message", actor: "user", plugin: "mesh", sessionId: "main",
+    phase: "started", spanId: "origin", id: "a", occurredAt: 1 };
+  const blocked = { ...origin, operation: "job.dispatch", actor: "pa", plugin: "assistant",
+    parentSpanId: "origin", phase: "failed", spanId: "blocked", id: "b", occurredAt: 2 };
+  const events = [origin, blocked, { ...origin, phase: "completed", id: "c", occurredAt: 3 }];
+  const input = { kind: "mesh", traceId: "visit", name: "Lab", spanId: "origin", text: "Which color?",
+    mesh: { phase: "request", type: "consult", reply: "Blue" } };
+  const data = { session: { sessionId: "main" }, jobs: [], messages: [], paInputs: [input,
+    { ...input, spanId: "blocked", mesh: { ...input.mesh, error: "Read only" } }] };
+  const rows = paTimeline(data, events);
+  assert.deepEqual(rows.map(row => row.text), ["Blue", "Read only", "Which color?"]);
+  assert.equal(rows[2].label, "Mesh");
+  assert.match(rows[2].source, /Lab/);
+  assert.doesNotMatch(JSON.stringify(paTimeline({ ...data, paInputs: [] }, events)), /Blue|Which color/);
+});
+
+test("one Mesh request stays one arrival across PA admission, response and release decisions", () => {
+  const message = { traceId: "shared", operation: "message", actor: "user", plugin: "mesh", sessionId: "main" };
+  const events = ["review", "work", "release"].flatMap((spanId, i) => [
+    { ...message, spanId, phase: "started", id: spanId, occurredAt: i * 2 },
+    { ...message, spanId, phase: "completed", id: spanId + "-end", occurredAt: i * 2 + 1 },
+  ]);
+  const request = { kind: "mesh", traceId: "shared", name: "Garden", text: "Which color?" };
+  const mesh = { type: "consult", requestId: "visit" };
+  const data = { session: { sessionId: "main" }, jobs: [], messages: [], paInputs: [
+    { ...request, spanId: "review", mesh: { ...mesh, phase: "assess", decision: "allow" } },
+    { ...request, spanId: "work", mesh: { ...mesh, phase: "request", reply: "Blue" } },
+    { ...request, spanId: "release", mesh: { ...mesh, phase: "release", decision: "owner" } },
+  ] };
+  const rows = paTimeline(data, events);
+  assert.deepEqual(rows.map(r => [r.kind, r.at]), [["manage", 5], ["pa", 3], ["manage", 1], ["user", 0]]);
+  assert.equal(rows[0].label, "外发判断");
+  assert.equal(rows[2].label, "准入");
+  assert.equal(rows[3].text, "Which color?");
+});
+
+test("Mesh release checks follow the PA report, independently of the local delivery span", () => {
+  const root = { traceId: "visit", operation: "message", actor: "user", plugin: "mesh", sessionId: "main",
+    spanId: "origin", id: "origin", phase: "started", occurredAt: 1 };
+  const data = { session: { sessionId: "main" }, messages: [], members: new Map([["qa", "QA"]]),
+    jobs: [{ id: "j1", traceId: root.traceId, workerId: "qa", status: "succeeded", output: "Worker result",
+      review: { text: "Shadow review" }, report: { text: "PA proposal" }, deliveredAt: 4 }] };
+  function span(operation, plugin, at = 4, jobId) {
+    const event = { ...root, parentSpanId: root.spanId, actor: "pa", operation, plugin,
+      occurredAt: at, jobId, spanId: operation + plugin, id: operation + plugin };
+    return [event, { ...event, phase: plugin === "mesh.rejected" ? "cancelled" : "completed", id: event.id + "-end" }];
+  }
+  const events = [root, ...span("job.report", "assistant", 2, "j1"), ...span("delivery", "assistant", 4, "j1")];
+  const held = [...events, ...span("approval", "mesh.pending")];
+  const rows = paTimeline(data, held);
+  assert.deepEqual(rows.map(row => row.kind), ["manage", "pa", "advice", "notice", "user"]);
+  assert.match(rows[0].text, /等待主人审核/);
+  assert.equal(rows[1].text, "PA proposal");
+  assert.equal(rows[2].text, "Shadow review");
+  assert.match(rows[3].text, /Worker result/);
+  for (const [action, expected] of [["owner", /主人已核准/], ["rejected", /未获放行/], ["shared", /已核对公开依据/],
+    ["allow", /直接回复/], ["pa", /PA 已放行/]]) {
+    const pending = ["owner", "rejected"].includes(action);
+    const trace = [...(pending ? held : events), ...span(action === "rejected" ? "approval" : "delivery", "mesh." + action)];
+    const result = paTimeline(data, trace);
+    assert.deepEqual(result.map(row => row.release).filter(Boolean),
+      pending ? ["mesh." + action, "mesh.pending"] : ["mesh." + action]);
+    assert.equal(result[0].source, "Mesh");
+    assert.match(result[0].text, expected);
+    assert.equal(result.filter(row => row.kind === "pa").length, 1);
+  }
+});

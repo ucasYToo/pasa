@@ -15,6 +15,7 @@ async function start(t, plugin, config) {
   t.after(() => kernel.stop());
   const channel = kernel.get(channelAdapterKey(id.slice("channel-".length)));
   assert.equal(channel.capabilities.suggestedReplies, "text");
+  assert.equal(channel.capabilities.privateOwner, true);
   return channel;
 }
 
@@ -189,6 +190,13 @@ for (const [id, plugin, host] of [
     await push(packet({}, {}, { message_id: "om_2" }));
     assert.deepEqual(accepted, ["om_1", "om_2"], "admission precedes pulling the next message");
     assert.equal((await input.next()).value.id, "om_2");
+    const command = "/mesh allow aabbcc112233";
+    const approval = { content: JSON.stringify({ text: command }) };
+    await push(packet({}, { sender_id: { open_id: "ou_else" } }, { ...approval, message_id: "om_stranger" }));
+    await push(packet({}, {}, { ...approval, chat_type: "group", message_id: "om_group" }));
+    await push(packet({}, {}, { ...approval, message_id: "om_owner" }));
+    assert.deepEqual(accepted, ["om_1", "om_2", "om_owner"]);
+    assert.equal((await input.next()).value.text, command);
     const stopped = input.next();
     cancel.abort();
     assert.equal((await stopped).done, true);
@@ -211,6 +219,10 @@ for (const [id, plugin, host] of [
     assert.match(JSON.parse(calls[1].body.content).text, /^你好.*继续看 j1/s);
     assert.equal(calls[2].url, `https://${host}/open-apis/im/v1/messages?receive_id_type=chat_id`);
     assert.equal(calls[2].body.receive_id, "oc_private");
+    await channel.send(received.address, { text: "Mesh", suggestedReplies: [{ label: "允许本次", text: command }] });
+    assert.equal(calls[3].body.receive_id, "oc_private");
+    assert.equal(calls[3].body.msg_type, "text");
+    assert.ok(JSON.parse(calls[3].body.content).text.endsWith(command));
   });
 }
 

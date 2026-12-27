@@ -49,6 +49,9 @@
       "path": "../shadow-goals"
     },
     {
+      "path": "../pack"
+    },
+    {
       "path": "../observer-hooks"
     },
     {

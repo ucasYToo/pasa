@@ -1,6 +1,6 @@
 {
   "name": "pasa",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "description": "A local personal agent for Codex, Claude Code and DeepSeek Harness. Delegate background work, review traces and get results in the same chat.",
@@ -18,7 +18,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/ucasYToo/pasa.git" },
   "homepage": "https://github.com/ucasYToo/pasa#readme",
   "bugs": "https://github.com/ucasYToo/pasa/issues",
-  "pasaReleaseNotes": "Adds optional password login for remote consoles, faster task lookup, interrupted task review and draft protection. The console still listens on loopback by default.",
+  "pasaReleaseNotes": "Adds Pasa Mesh for cross-device consultation and delegation, remote workers in Pasa Club, and separate permissions for requests and replies with optional approval in the owner’s private chat.",
   "type": "module",
   "workspaces": [
     "packages/*"

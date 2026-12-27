@@ -4,7 +4,7 @@
 
 Pasa always uses the same PA, Shadow, Workers, jobs, memory, and channels. Who can start a conversation and what PA can refer to when answering are independent choices. Adding people requires no change of workflow or product mode.
 
-**Current scope.** [Messaging channels](IM.md) support multiple direct conversations. By default they share PA, Shadow, jobs, and memory. For a new connection you can opt into independent context. Sessions and local databases then follow the bot and direct-chat binding. The original connection keeps its receive cursor. Web administrators can see all messages. Working directories and runtime accounts can still be shared. There is no file access isolation. Generalized scopes, group chats, and cross-node collaboration below are still design proposals.
+**Current scope.** [Messaging channels](IM.md) support multiple direct conversations. By default they share PA, Shadow, jobs, and memory. For a new connection you can opt into independent context. Sessions and local databases then follow the bot and direct-chat binding. The original connection keeps its receive cursor. Web administrators can see all messages. Working directories and runtime accounts can still be shared. There is no file access isolation. [Mesh](Mesh.md) has separate cross-node grants. Generalized scopes and group chats remain design proposals.
 
 ## Start with the prompt
 
@@ -50,9 +50,17 @@ Settings and chat entry points should say who shares what. For example, “You s
 
 ## One path for jobs
 
-A local machine or an always-on server can host specialist Workers, such as a release reviewer with read access to a specific project's test reports. Members can ask directly through internal IM. The planned Pack network would also let them delegate to another Pasa through their usual PA. The receiving side would use the same task service for Worker selection, job IDs, progress, and delivery. The execution side configures tools, working directories, resources, concurrency, and budgets as needed. Identity directories, roles, approvals, and audits belong in optional plugins. The Kernel requires no organizational model.
+A local machine or an always-on server can host specialist Workers with configured working directories. Members can ask that instance’s PA for help over IM. PA decides who should handle the job. Identity directories, roles, approvals and audits belong in optional plugins. The Kernel requires no organizational model.
 
-**Pack establishes trust separately.** Channel admission permits conversation with this instance only. For cross-node calls the Pack plugin must also verify the node, delegation, target capability, and resource scope. If the only capability exposed is “review a release,” a remote node cannot read other jobs, browse memory, run arbitrary commands, or delegate those rights to a third node. Send only the inputs the delegation requires. Return results along the original delegation path. Independent instances do not automatically synchronize conversations, memory, or local observations.
+**[Mesh](Mesh.md) establishes trust separately.** Each invitation grants access in one direction. The reverse direction needs a separate invitation. Grants cannot be forwarded. New grants default to unlimited use until revoked. You can [set an expiration or request limit](Mesh.md#ongoing-and-temporary-access) for temporary access. The receiving PA handles admitted requests in its usual queue. The host binds each answer to the original request and route. The peer receives the answer without synchronization of local memories, sessions or observations.
+
+- **Consultation** `consult` allows answers from shareable knowledge. When the receiving owner includes Workers for consultation, PA can ask one for a read-only check. This does not grant access to private memories, other sessions or arbitrary files.
+- **Dispatch** `dispatch` covers the [selected Workers](Mesh.md#delegate-to-specific-workers) on the receiving node. Each has its own quota and can be revoked separately. A Worker may read or change files within its existing local permissions. Adding a Worker later keeps it private.
+- **Outbound replies** `reply` covers both consultations and delegated work in this direction. Choose direct replies, PA judgment or owner review (default).
+
+[All three settings are independent](Mesh.md#three-independent-settings). For each request type the receiver can deny, allow, let its PA apply owner rules or require its owner to approve the specific request. Reply settings grant no execution rights. An external message cannot approve itself or change settings.
+
+With a [self-hosted hub](Mesh.md#self-hosted-hub), trusted members of a small team share a hub join code. Joining lets them see online nodes. Delegation still requires a separate node invitation. Restrict access at the network level. Leaving clears the local hub credentials. Revoke the grant separately to withdraw delegation rights.
 
 ## Acceptance criteria
 
@@ -62,4 +70,4 @@ A local machine or an always-on server can host specialist Workers, such as a re
 | Change admission on the platform | Adding or removing members needs no duplicate action in Pasa. Verify when the platform blocks new messages and whether revocation can be detected. Stop retries to known invalid addresses and label anything that cannot be verified |
 | Concurrency and restart | Interleave dispatch and verification in two scopes using identical memory names and idempotency keys, then restart. Each recovers independently. No test marker from the other scope appears in model input, queries, notifications, versions, or traces. Cancellation, interruption, and new sessions affect the current scope only |
 | Sharing and routing | Two authorized conversations use the same message ID and dispatch jobs that finish in reverse order. Both results and follow-up replies after Shadow checks reach their original messages. If a route expires, delivery never switches to a different chat |
-| Cross-node delegation | Conversation access cannot bypass Pack. Reject untrusted, expired, revoked, or out-of-scope requests. Retries after disconnects neither duplicate jobs nor charge quota twice. Correlate failure, recovery, and delivery with jobs on both ends within the permitted scope |
+| Cross-node delegation | Conversation access cannot bypass Mesh. Reject untrusted, expired, revoked, or out-of-scope requests. Retries after disconnects neither duplicate jobs nor charge quota twice. Correlate failure, recovery, and delivery with jobs on both ends within the permitted scope |

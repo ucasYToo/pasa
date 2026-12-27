@@ -1,4 +1,4 @@
-import { RuntimeUnavailableError, type Check, type Job, type JobExecutor, type JobStore, type JobSubmission, type TraceEvent } from "@pasa/types";
+import { RuntimeUnavailableError, type Check, type Job, type JobExecutor, type JobStore, type JobSubmission, type MeshAdmission, type TraceEvent } from "@pasa/types";
 import type { AssistantReply } from "./assistant.js";
 import type { AgentThread } from "./thread.js";
 import type { ExecutionTrace } from "./trace.js";
@@ -65,6 +65,7 @@ export class PrimaryAgent {
     }
     const continueFrom = request?.continueFrom ?? plan?.continueFrom;
     const parent = continueFrom ? jobs.get(continueFrom) : undefined;
+    if (parent?.externalSource) throw new Error("外部任务不能续接为本地会话。");
     const workerId = plan?.workerId ?? request?.workerId ?? parent?.workerId ?? executor.defaultWorker;
     const member = executor.workers?.find(w => w.id === workerId);
     if (workerId && !member) throw new Error("找不到 Worker " + workerId);
@@ -106,12 +107,22 @@ export class PrimaryAgent {
     if (!request.key) return;
     const job = this.o.jobs.list().find(j => j.key === request.key);
     if (!job) return;
-    if (goalDigest(job.goal) !== request.goalDigest || job.workerId !== route.workerId
+    if (job.externalSource || goalDigest(job.goal) !== request.goalDigest || job.workerId !== route.workerId
         || job.continueFrom !== route.continueFrom || job.runtimeOverride !== route.runtimeOverride
         || (request.workerCwd && job.cwd !== route.cwd)) {
       throw new Error("此键已用于另一项任务。");
     }
     return { text: "我找到了之前提交的这件事，没有重复安排。", jobs: [{ id: job.id, status: job.status }] };
+  }
+
+  commitMesh(input: MeshAdmission, plan: JobSubmission, root: TraceEvent) {
+    const mesh = this.o.executor.mesh;
+    if (!mesh || !this.o.enabled || !plan.id || !plan.workerId || !plan.permission || plan.continueFrom ||
+        plan.goal !== input.goal || !input.workers.some(w => w.id === plan.workerId))
+      throw new Error("权限不符。请指定已授权成员、原始目标和明确的 permission，禁止续接或转交。");
+    const bound = { ...plan, ...this.route(undefined, plan), key: "mesh:" + input.source.requestId, externalSource: input.source };
+    mesh.check(bound, root.traceId);
+    return this.commit([bound], root)[0]!;
   }
 
   private commit(plans: readonly JobSubmission[], root: TraceEvent, request?: Delegation) {
@@ -230,7 +241,7 @@ export class PrimaryAgent {
         job = jobs.saveReport?.(job.id, report) ?? { ...job, report };
       }
       const plan = job.report?.retry;
-      if (!plan || !jobs.enqueueRetry) return { job };
+      if (job.externalSource || !plan || !jobs.enqueueRetry) return { job };
       const existing = jobs.list().find(other => other.retryOf === job.id);
       if (existing) return { job, retry: existing };
       const capable = executor.workers?.some(w => w.id === plan.workerId

@@ -48,9 +48,9 @@ function bundle(id, expected) {
       const assets = ["index.html", "favicon.ico", "favicon.svg", "crew.png", "crew-plus.png", "crew-extra.png",
         "observatory.png", "observatory-mobile.png", "avatars.js", "app.js", "style.css",
         "login.html", "login.js", "login.css", "browser-id.js",
-        "club-model.js", "club-local.js", "club-debug.js", "model-fields.js", "directory-picker.js", "i18n.js"];
+        "mesh-graph.js", "club-model.js", "club-local.js", "club-debug.js", "model-fields.js", "directory-picker.js", "i18n.js"];
       for (const module of ["admin", "channels", "club", "club-trace", "club-views", "crew", "memory",
-        "panels", "prompts", "schedules", "shadow-chat", "studio"]) assets.push(module + ".js", module + ".css");
+        "pack", "panels", "prompts", "schedules", "shadow-chat", "studio"]) assets.push(module + ".js", module + ".css");
       for (const asset of assets) copy(src + "/public/" + asset, dest + "/public/" + asset);
     }
   } else if (id === "semver") {
@@ -75,7 +75,7 @@ try {
   compiled("packages/cli", "packages/cli");
   const main = readFileSync(join(stage, entry), "utf8");
   if (!main.startsWith("#!")) writeFileSync(join(stage, entry), "#!/usr/bin/env node\n" + main);
-  for (const template of ["codex", "claude", "deepseek", "echo", "stream", "local", "team", "team-en", "demo"]) {
+  for (const template of ["codex", "claude", "deepseek", "echo", "stream", "local", "team", "team-en", "demo", "pack"]) {
     copy("examples/" + template + ".json");
   }
   for (const [id, pin] of Object.entries(dependencies)) bundle(id, pin);

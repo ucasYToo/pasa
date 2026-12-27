@@ -12,6 +12,22 @@ import {
 export interface ProcessConfig extends RuntimeSelection {
   command: string;
   cwd: string;
+  /** Internal adapter policy only. User-supplied processConfig cannot set it. */
+  readonly environmentKeys?: readonly string[];
+  readonly textOnly?: boolean;
+}
+
+function launchEnvironment({ environmentKeys }: ProcessConfig, version = false): NodeJS.ProcessEnv {
+  if (!environmentKeys) return process.env;
+  const keys = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL",
+    "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA"];
+  if (!version) keys.push(...environmentKeys);
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of keys) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
 }
 
 export function modelId(value: unknown): value is string {
@@ -43,10 +59,10 @@ export function sessionConfig<T extends ProcessConfig>(config: T, { cwd }: Runti
 }
 
 // Local metadata only. Never forward stderr, credentials or the complete handshake.
-export async function probeModels({ command, cwd }: ProcessConfig, args: string[], input = "", env: NodeJS.ProcessEnv = {}) {
-  const result = promisify(execFile)(command, args, {
-    cwd, timeout: 5000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, encoding: "utf8",
-    env: { ...process.env, ...env, PASA_MANAGED: "1" },
+export async function probeModels(config: ProcessConfig, args: string[], input = "", env: NodeJS.ProcessEnv = {}) {
+  const result = promisify(execFile)(config.command, args, {
+    cwd: config.cwd, timeout: 5000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, encoding: "utf8",
+    env: { ...launchEnvironment(config), ...env, PASA_MANAGED: "1" },
   });
   result.child.stdin?.on("error", () => {}).end(input);
   return (await result).stdout;
@@ -86,6 +102,8 @@ export function provideProcess(
 
   async function open(previous?: string, options: RuntimeSessionOptions = {}): Promise<RuntimeSession> {
     if (stopped) throw new RuntimeUnavailableError("Runtime stopped");
+    if (config.textOnly && (previous !== undefined || !options.ephemeral || options.tools !== "none" ||
+        options.workspaceWrite || options.cwd !== undefined)) throw new TypeError("Expected an isolated text session");
     if (options.ephemeral && (previous !== undefined || options.keepAlive)) throw new TypeError("Expected a fresh ephemeral session");
     const selection = runtimeSelection(options, config);
     const selected = { ...options, ...selection };
@@ -155,31 +173,32 @@ export function provideProcess(
   }
 
   ctx.provide(runtimeProviderKey, {
-    id, cwd: config.cwd, resumeScope: resumeScopeFor(config.cwd), resumeScopeFor,
+    id, ...(!config.textOnly && { cwd: config.cwd, resumeScope: resumeScopeFor(config.cwd), resumeScopeFor, resume: open }),
     async detect() {
       if (stopped) return null;
       try {
-        await promisify(execFile)(config.command, ["--version"], { cwd: config.cwd, timeout: 10_000 });
-        return { interrupt: true, resume: true };
+        await promisify(execFile)(config.command, ["--version"], {
+          cwd: config.cwd, timeout: 10_000, ...(config.environmentKeys && { env: launchEnvironment(config, true) }),
+        });
+        return { interrupt: true, resume: !config.textOnly };
       } catch {
         return null;
       }
     },
     open: options => open(undefined, options),
-    resume: open,
     ...main,
   });
 }
 
 /** A cancelled CLI gets a brief window to flush its own session. Never relay raw diagnostics. */
 export async function runLines<Frame extends object>(
-  { command, cwd }: ProcessConfig, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal,
+  config: ProcessConfig, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal,
   start: (stdin: Writable, pid: number | undefined) => void,
   receive: (frame: Frame, stdin: Writable) => void,
 ) {
   signal.throwIfAborted();
-  const child = spawn(command, args, {
-    cwd, env: { ...process.env, ...env, PASA_MANAGED: "1" },
+  const child = spawn(config.command, args, {
+    cwd: config.cwd, env: { ...launchEnvironment(config), ...env, PASA_MANAGED: "1" },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const exit = new Promise<number | null>(resolve => {

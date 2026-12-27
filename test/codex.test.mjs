@@ -3,8 +3,9 @@ import { chmod, copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { completedText, corePlugin, sessionServiceKey } from "@pasa/core";
 import { Kernel } from "@pasa/kernel";
-import { codexRuntimePlugin } from "@pasa/runtime-codex";
+import { codexRuntimePlugin, codexTextPlugin, codexWebWorkerPlugin } from "@pasa/runtime-codex";
 import { testRuntimeProvider } from "@pasa/testkit";
 import { RuntimeBusyError, RuntimeUnavailableError, runtimeProviderKey } from "@pasa/types";
 import { profile } from "./fixtures.mjs";
@@ -12,14 +13,14 @@ import { profile } from "./fixtures.mjs";
 async function start(t, defaults = {}) {
   const cwd = await mkdtemp(join(await realpath(tmpdir()), "pasa-codex-"));
   const command = join(cwd, "codex.mjs");
-  const kernel = new Kernel([codexRuntimePlugin]);
+  const kernel = new Kernel([codexRuntimePlugin, corePlugin]);
   t.after(async () => {
     await kernel.stop();
     await rm(cwd, { recursive: true, force: true });
   });
   await copyFile(new URL("./fixtures/codex.mjs", import.meta.url), command);
   await chmod(command, 0o700);
-  await kernel.start(profile({ id: "runtime-codex", config: { command, cwd, ...defaults } }));
+  await kernel.start(profile({ id: "runtime-codex", config: { command, cwd, ...defaults } }, "core"));
   const runtime = kernel.get(runtimeProviderKey);
   assert.ok(await runtime.detect());
   assert.equal(runtime.resumeScope, `codex:${cwd}`);
@@ -60,6 +61,48 @@ async function probe(session, text = "writer-probe") {
   const events = await Array.fromAsync(session.send({ id: "probe", text }));
   return JSON.parse(events.at(-1).finalAnswer);
 }
+
+test("Core forwards the explicit Worker write policy on Codex open and resume, without changing other sessions", async t => {
+  const { kernel, runtime } = await start(t);
+  const service = kernel.get(sessionServiceKey);
+  let resumeId;
+  const check = async options => JSON.parse(completedText(await service.runTurn("sandbox-probe", undefined, options)));
+  assert.equal(await check({}), "read-only");
+  assert.equal(await check({ workspaceWrite: true, onOpen(id) { resumeId = id; } }), "workspace-write");
+  assert.ok(resumeId);
+  assert.equal(await check({ resumeId, workspaceWrite: true }), "workspace-write");
+  assert.equal(await check({ resumeId, workspaceWrite: false }), "read-only");
+  assert.equal(await check({ instructions: "regular Worker" }), "read-only");
+  await assert.rejects(runtime.open({ workspaceWrite: true, instructions: "unexpected-extra-root" }), /did not confirm/);
+  assert.equal((await probe(await runtime.open(), "lifecycle")).resumed.length, 2);
+});
+
+test("Codex workspace writes are unavailable to residents, ephemeral, tool-free, search and text sessions", async t => {
+  const { kernel, runtime } = await start(t);
+  for (const state of [{ residentRole: "pa" }, { residentRole: "shadow" }, { keepAlive: true },
+    { tools: "none" }, { ephemeral: true }]) {
+    const options = { workspaceWrite: true, ...state };
+    await assert.rejects(kernel.get(sessionServiceKey).runTurn("test", undefined, options), /regular Worker/);
+    await assert.rejects(runtime.open(options), /regular Codex Worker/);
+  }
+  for (const plugin of [codexTextPlugin(), codexWebWorkerPlugin]) {
+    const isolated = new Kernel([plugin]);
+    t.after(() => isolated.stop());
+    await isolated.start(profile(plugin.manifest.id));
+    await assert.rejects(isolated.get(runtimeProviderKey).open({ workspaceWrite: true }), /cannot request workspace writes/);
+  }
+});
+
+test("Codex residents reject unsafe sandboxes and unexpected tools before returning a reply", async t => {
+  const { runtime } = await start(t);
+  for (const residentRole of ["pa", "shadow"]) {
+    const options = { keepAlive: true, tools: "none", residentRole };
+    await assert.rejects(runtime.open({ ...options, instructions: "unsafe-network" }), /read-only session/);
+    const session = await runtime.open(options);
+    await assert.rejects(probe(session, "disallowed-tool"), /Unexpected tool/);
+    await session.close();
+  }
+});
 
 test("Codex starts, resumes and forks in the requested directory on the same app-server", async t => {
   const { runtime, command } = await start(t);

@@ -143,10 +143,13 @@ test("only the effective PA workspace reaches an inherited Worker when the runti
   const workerConfig = () => prefs.build().plugins.find(p => p.id === "executor-workers").config;
   assert.equal(workerConfig().inheritedCwd, dir);
   assert.doesNotMatch(JSON.stringify(workerConfig()), /private-launcher/);
+  assert.deepEqual(prefs.restrictedLauncher(), { command: "private-launcher" });
   prefs.save({ ...prefs.read().settings, pa: { runtime: "deepseek", cwd: dirname(dir) } });
   assert.equal(workerConfig().inheritedCwd, dir);
+  assert.deepEqual(prefs.restrictedLauncher(), { command: "private-launcher" });
   prefs.activate();
   assert.equal(workerConfig().inheritedCwd, dirname(dir));
+  assert.deepEqual(prefs.restrictedLauncher(), { provider: "deepseek-account" });
 });
 
 test("new inherited sessions use per-member directories while older sessions resume in their original workspace", async t => {

@@ -1,6 +1,6 @@
 # Pasa · Personal Agent + Super Agent
 
-[English](README.md) · **简体中文** · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.1.1](docs/Release-Notes-0.1.1.md) · [文档](docs/Reference.md) · [MIT](LICENSE)
+[English](README.md) · **简体中文** · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.2.0](docs/Release-Notes-0.2.0.md) · [文档](docs/Reference.md) · [MIT](LICENSE)
 
 **把活交给 Pasa，接着聊别的。结果出来了，它会回到原来的对话里告诉你。**
 
@@ -55,6 +55,17 @@ pasa --web
 | 「给我加个编辑，帮我核实事实，保留我的语气。」 | 在 [Pasa Club](docs/Workers.md) 打开新成员，查看它的指令、会话和记忆。 |
 | 「今晚整理记忆时，优先保留今天还没定下来的事。」 | 直接打开 [Markdown 文件](docs/Daily-Memory.md)，也可以在「设置 → 记忆整理」点「立即整理」。 |
 | 照常在终端里直接使用编程助手。 | 为对应的运行时开启[本地观察](docs/Hooks.md)，就能在 Club 里只读查看不同仓库的新会话和轨迹。默认关闭。 |
+| 「让开发机上的代码助手核对一下测试命令。」 | 在开发机把命令写入项目的 `mesh/testing.md`，通过 **Mesh** [分享代码助手](docs/Mesh.md#委托指定的-worker)。在 Pasa Club 选中它，或直接向自己的 PA 点名。答复回到原对话。 |
+
+### 连接自己的设备，或为团队提供专业能力
+
+在 [Mesh](docs/Mesh.md) 里，每个方向分别设置**咨询**、**任务委托**和**回复外发**。团队可以让产品同事向专家咨询，遇到需要改文件的工作，再按委托规则处理。来信先到接收方的主 PA，它可以直接答，也可以找获准的 Worker 核实。主人随后能问「今天谁找你咨询了？」
+
+只读成员可以自行搜索对外笔记和项目的 `mesh/` 目录。[回复外发](docs/Mesh.md#哪些内容能发给对方)默认由主人逐条审核。自己的设备间可以选「直接回复」。即使接单时需要你批准，完成后也会直接发回允许分享的结果，无需二次审核。选「PA 判断」则由 PA 按你的规则决定是否发送。
+
+想在 IM 里处理待办，可在 **Mesh → 本机设置 → 审批私聊** [绑定主人私聊](docs/Mesh.md#在-im-里审批)，用 `/mesh` 查看请求和拟发回复。
+
+自己的设备一次配对可用到撤销。支持局域网、Tailscale 直连和[自建注册中心](docs/Mesh.md#自建注册中心)桥接，也可以[在一台电脑上试用三个节点](docs/Mesh.md#在一台电脑上试用三个节点)。
 
 ### 从手机和 Pasa 聊天
 
@@ -70,7 +81,7 @@ pasa --web
 
 ## 状态与恢复
 
-- 默认的 Codex 运行时使用只读沙箱。Pasa 自己管理本地的设置、任务和记忆文件。
+- Codex 沙箱默认只读。在运行 Worker 的机器上，可以单独[允许指定 Codex 成员写入工作区并运行测试](docs/Workers.md#codex-工作区写入)。Pasa 自己管理本地的设置、任务和记忆文件。
 - 默认任务库是 `.pasa/pasa.sqlite`，任务内容和交付记录以明文保存在本机。后台最近 300 条聊天消息保存在内存中，退出进程后清空。
 - 重启后，排队中的任务自动继续，原本正在运行的任务标为 `interrupted`。先用 `/show j1` 核查，再用 `/resume j1` 恢复，记得换成实际任务号。无法续接原会话时会从原目标重新执行。
 - [恢复细节](docs/Reference.md#状态与恢复) · [离线安装](docs/Reference.md#离线安装) · [版本更新](docs/Updates.md)

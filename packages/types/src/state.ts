@@ -1,5 +1,9 @@
-import { createServiceKey } from "./plugin.js";
+import type { ExecutionPermission, MeshPort, MeshSource } from "./mesh.js";
+import { createServiceKey, defineEvent } from "./plugin.js";
 import type { TraceContext, TraceEvent } from "./trace.js";
+
+/** The global console needs a count, never the request contents or approval token. */
+export const meshPendingEvent = defineEvent<{ count: number }>("pasa.mesh.pending", 1);
 
 export type JobOutcome = "succeeded" | "failed" | "cancelled";
 
@@ -18,6 +22,14 @@ export interface JobReview extends JobReport {
 }
 
 export interface Job {
+  readonly externalSource?: MeshSource;
+  readonly permission?: ExecutionPermission;
+  /** Transient, host-selected knowledge, never a stored task field. */
+  readonly externalContext?: string;
+  /** Ephemeral host capabilities, never accepted in a submitted task or persisted. */
+  readonly meshNested?: boolean;
+  readonly checkMeshRead?: () => void;
+  readonly onMeshRead?: (path: string, text: string, firstLine?: number) => void;
   readonly workerId?: string;
   /** Explicit per-task choice, inherited by continuations without changing the Worker. */
   readonly runtimeOverride?: string;
@@ -42,6 +54,8 @@ export interface Job {
 }
 
 export interface JobSubmission {
+  readonly externalSource?: MeshSource;
+  readonly permission?: ExecutionPermission;
   /** A PA-assigned ID is a precondition, never permission to skip or overwrite an ID. */
   readonly id?: string;
   readonly continueFrom?: string;
@@ -130,9 +144,10 @@ export interface ConversationStore {
 }
 
 export interface JobExecutor {
+  readonly mesh?: MeshPort;
   /** Independent sessions that can run at once. Omission preserves serial execution. */
   readonly concurrency?: number;
-  readonly workers?: readonly { id: string; name: string; instructions: string; runtime: string; capabilities?: readonly string[]; memoryReview?: boolean }[];
+  readonly workers?: readonly { id: string; name: string; instructions: string; runtime: string; capabilities?: readonly string[]; memoryReview?: boolean; taskOnly?: boolean }[] | undefined;
   readonly defaultWorker?: string;
   /** Check an explicit override against this member's runtime and capability policy. */
   validateRuntime?(workerId: string, runtime: string): void;
@@ -143,6 +158,8 @@ export interface JobExecutor {
   /** Check that an isolated result is eligible for a fresh thread on the same Worker. */
   canFollowUp?(job: Job, history: () => readonly TraceEvent[]): boolean;
   validateResume?(job: Job): void;
+  /** Propagate a committed cancellation, including a previously interrupted job. */
+  cancel?(job: Job): void;
   readonly id?: string;
   execute(
     job: Job,

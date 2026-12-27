@@ -88,6 +88,7 @@ export function configure(prefs: Preferences, action: Action, en: boolean, reloa
   if ("runtime" in patch && patch.runtime !== next.runtime) {
     delete next.model;
     delete next.effort;
+    delete next.workspaceWrite;
   }
   if ("model" in patch && patch.model !== next.model) delete next.effort;
   for (const [key, value] of Object.entries(patch)) {

@@ -94,6 +94,12 @@ function initialize(db: DatabaseSync): void {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('job_plans') WHERE name = 'cwd'").get()) {
     db.exec("ALTER TABLE job_plans ADD COLUMN cwd TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('job_plans') WHERE name = 'permission'").get()) {
+    db.exec("ALTER TABLE job_plans ADD COLUMN permission TEXT CHECK (permission IN ('readOnly', 'full'))");
+  }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('job_plans') WHERE name = 'externalSource'").get()) {
+    db.exec("ALTER TABLE job_plans ADD COLUMN externalSource TEXT CHECK (externalSource IS NULL OR json_valid(externalSource))");
+  }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('job_reports') WHERE name = 'retry'").get()) {
     db.exec("ALTER TABLE job_reports ADD COLUMN retry TEXT");
   }
@@ -104,7 +110,8 @@ function initialize(db: DatabaseSync): void {
 }
 
 const selectJobs = `
-  SELECT jobs.*, p.continueFrom, p.etaMinutes, p.runtimeOverride, p.cwd, r.outcome AS reportOutcome, r.text AS reportText, r.retry AS reportRetry,
+  SELECT jobs.*, p.continueFrom, p.etaMinutes, p.runtimeOverride, p.cwd, p.permission, p.externalSource,
+         r.outcome AS reportOutcome, r.text AS reportText, r.retry AS reportRetry,
          r.quiet AS reportQuiet, v.review AS reviewData, link.parentId AS retryOf
   FROM jobs
   LEFT JOIN job_plans p ON p.jobId = jobs.id
@@ -113,14 +120,28 @@ const selectJobs = `
   LEFT JOIN job_retries link ON link.childId = jobs.id
 `;
 
+// Keep just the stable, host-provided binding. Grant secrets and the Worker’s
+// transient retrieval context must never become part of a stored plan.
+function binding(source: Job["externalSource"], permission: unknown) {
+  if (!source || !permission || !nonempty(source.nodeId) || !nonempty(source.name)
+      || !nonempty(source.requestId) || (source.kind !== "consult" && source.kind !== "dispatch")) {
+    throw new TypeError("Invalid external job binding");
+  }
+  const { name, nodeId, requestId, kind } = source;
+  return { name, nodeId, requestId, kind };
+}
+
 function jobFromRow({
-  seq, workerId, continueFrom, etaMinutes, runtimeOverride, cwd, reportOutcome, reportText, reportRetry, reportQuiet, reviewData, retryOf, ...row
+  seq, workerId, continueFrom, etaMinutes, runtimeOverride, cwd, permission, externalSource,
+  reportOutcome, reportText, reportRetry, reportQuiet, reviewData, retryOf, ...row
 }: Record<string, SQLOutputValue>): Job {
   return {
     ...row,
     ...(workerId && { workerId }),
     ...(runtimeOverride !== null && { runtimeOverride }),
     ...(cwd !== null && { cwd }),
+    ...(permission !== null && { permission }),
+    ...(typeof externalSource === "string" && { externalSource: binding(JSON.parse(externalSource), permission) }),
     ...(continueFrom && { continueFrom }),
     ...(etaMinutes && { etaMinutes }),
     ...(retryOf && { retryOf }),
@@ -165,7 +186,10 @@ function jobStore(db: DatabaseSync): JobStore {
     INSERT INTO jobs (seq, goal, key, traceId, createdAt, updatedAt, workerId, sessionId, sessionScope)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const plan = db.prepare("INSERT INTO job_plans (jobId, continueFrom, etaMinutes, runtimeOverride, cwd) VALUES (?, ?, ?, ?, ?)");
+  const plan = db.prepare(`
+    INSERT INTO job_plans (jobId, continueFrom, etaMinutes, runtimeOverride, cwd, permission, externalSource)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
   const byId = db.prepare(selectJobs + " WHERE jobs.id = ?");
   const byKey = db.prepare(selectJobs + " WHERE jobs.key = ?");
   const highest = db.prepare("SELECT COALESCE(MAX(seq), 0) AS latest FROM jobs");
@@ -180,12 +204,17 @@ function jobStore(db: DatabaseSync): JobStore {
   }
 
   function enqueue(goal: string, key?: string, traceId?: string, workerId?: string,
-      { id, continueFrom, followUp, etaMinutes, runtimeOverride, cwd }: Omit<JobSubmission, "goal" | "key" | "workerId"> = {}): Job {
+      { id, continueFrom, followUp, etaMinutes, runtimeOverride, cwd, permission, externalSource }: Omit<JobSubmission, "goal" | "key" | "workerId"> = {}): Job {
     if (cwd !== undefined && (!nonempty(cwd) || !isAbsolute(cwd))) throw new TypeError("Invalid Worker directory");
+    if (permission !== undefined && permission !== "readOnly" && permission !== "full") throw new TypeError("Invalid Worker permission");
+    const origin = externalSource === undefined ? undefined : JSON.stringify(binding(externalSource, permission));
     const source = continueFrom === undefined ? undefined : get(continueFrom);
     if (followUp && !source) throw new Error("A result follow-up requires a prior job");
     if (continueFrom !== undefined) {
-      if (source?.status !== "succeeded"
+      // Resume the original external request by ID. Never borrow its session
+      // for another job, or a private local session for a remote requester.
+      if (source?.status !== "succeeded" || source.externalSource || externalSource
+          || (source.permission && permission && permission !== source.permission)
           || (followUp === true
             ? !workerId || source.sessionId || source.sessionScope || source.runtimeOverride || source.cwd || !source.output
             : !source.sessionId || !source.sessionScope)
@@ -197,6 +226,7 @@ function jobStore(db: DatabaseSync): JobStore {
       workerId = source.workerId;
       runtimeOverride = source.runtimeOverride;
       cwd = source.cwd;
+      permission ??= source.permission;
     }
     if (runtimeOverride !== undefined && !isWorkerRuntimeOverride(runtimeOverride)) throw new Error("Invalid Worker runtime");
     if (etaMinutes !== undefined && (!Number.isSafeInteger(etaMinutes) || etaMinutes <= 0)) {
@@ -207,6 +237,8 @@ function jobStore(db: DatabaseSync): JobStore {
     if (row) {
       const prior = jobFromRow(row);
       if (prior.goal !== goal || prior.workerId !== workerId || prior.continueFrom !== continueFrom || prior.runtimeOverride !== runtimeOverride
+          || prior.permission !== permission || JSON.stringify(prior.externalSource) !== origin
+          || (externalSource && traceId !== undefined && traceId !== prior.traceId)
           || prior.cwd !== cwd || prior.etaMinutes !== etaMinutes || (id !== undefined && (id !== prior.id || traceId !== prior.traceId))) {
         throw new Error("Idempotency key already used for a different goal or job");
       }
@@ -217,8 +249,8 @@ function jobStore(db: DatabaseSync): JobStore {
     const now = Date.now();
     insert.run(next, goal, key ?? null, traceId ?? randomUUID(), now, now, workerId ?? null,
       source?.sessionId ?? null, source?.sessionScope ?? null);
-    if (continueFrom || etaMinutes || runtimeOverride || cwd) {
-      plan.run("j" + next, continueFrom ?? null, etaMinutes ?? null, runtimeOverride ?? null, cwd ?? null);
+    if (continueFrom || etaMinutes || runtimeOverride || cwd || permission) {
+      plan.run("j" + next, continueFrom ?? null, etaMinutes ?? null, runtimeOverride ?? null, cwd ?? null, permission ?? null, origin ?? null);
     }
     return get("j" + next)!;
   }
@@ -253,7 +285,7 @@ function jobStore(db: DatabaseSync): JobStore {
       validateRetry({ workerId, goal, ...expected });
       return transaction(() => {
         const parent = get(id);
-        if (!parent || parent.retryOf || parent.deliveredAt !== null
+        if (!parent || parent.externalSource || parent.retryOf || parent.deliveredAt !== null
             || (parent.status !== "succeeded" && parent.status !== "failed")) {
           throw new Error("Job is not eligible for retry");
         }
@@ -265,6 +297,7 @@ function jobStore(db: DatabaseSync): JobStore {
         // The link owns retry uniqueness. Leave the caller's idempotency key space untouched.
         const child = enqueue(goal, undefined, parent.traceId, workerId, {
           ...expected,
+          ...(parent.permission && { permission: parent.permission }),
           ...(workerId === parent.workerId && parent.cwd && { cwd: parent.cwd }),
         });
         db.prepare("INSERT INTO job_retries (parentId, childId) VALUES (?, ?)").run(id, child.id);

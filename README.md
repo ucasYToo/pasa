@@ -1,6 +1,6 @@
 # Pasa · Personal Agent + Super Agent
 
-**English** · [简体中文](README.zh-CN.md) · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.1.1](docs/en/Release-Notes-0.1.1.md) · [Docs](docs/en/Reference.md) · [MIT](LICENSE)
+**English** · [简体中文](README.zh-CN.md) · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.2.0](docs/en/Release-Notes-0.2.0.md) · [Docs](docs/en/Reference.md) · [MIT](LICENSE)
 
 **Hand off a task. Keep chatting. Get the result in the same conversation.**
 
@@ -55,6 +55,17 @@ Keep the terminal open, or [start Pasa at login](docs/en/Autostart.md). Stop it 
 | “Add an editor who checks facts and keeps my tone.” | Open the new Worker in [Pasa Club](docs/en/Workers.md). Each Worker has its own instructions, sessions and memory. |
 | “When you review memory tonight, keep the open decisions from today.” | Read the [Markdown files](docs/en/Daily-Memory.md) or run **Settings → Memory review → Review now**. |
 | Keep using your coding agent directly in a terminal. | Enable [local observation](docs/en/Hooks.md) for that runtime to see new sessions and traces across repositories. Read-only, off by default. |
+| “Ask the code reviewer on my dev machine to check the test command.” | On the dev machine, put the command in the project’s `mesh/testing.md` and [share the reviewer](docs/en/Mesh.md#delegate-to-specific-workers) in **Mesh**. Select it in Pasa Club or ask your PA by name. The reply returns to this chat. |
+
+### Connect your devices or offer team expertise
+
+[Mesh](docs/en/Mesh.md) lets you set **consultation**, **task delegation** and **outbound replies** separately for each direction. A product team can ask a specialist a question and request changes under a separate rule. The receiving PA can answer directly or ask an authorized Worker to check. Later, the owner can ask “Who asked you for advice today?”
+
+A read-only specialist can search its own published note and project `mesh/` folder. [Outbound replies](docs/en/Mesh.md#what-can-leave-this-instance) default to owner review for every answer. For your own devices, choose **Reply directly**. Even when you approve incoming work, PA sends the shareable result without a second review. Choose **PA decides** to let PA apply your sharing rules.
+
+To review work and proposed replies from IM, [bind the owner’s private chat](docs/en/Mesh.md#review-in-im) under **Mesh → Node settings → Approval chat**, then send `/mesh`.
+
+Pair your own devices once and delegate until you revoke access. Connect over a LAN, Tailscale or a [self-hosted hub](docs/en/Mesh.md#self-hosted-hub). [Try three nodes on one computer](docs/en/Mesh.md#try-three-nodes-on-one-computer).
 
 ### Chat from your phone
 
@@ -70,7 +81,7 @@ By default, connected chats share PA, jobs and memory. Use shared context only w
 
 ## State and recovery
 
-- The default Codex runtime uses a read-only sandbox. Pasa manages its own local files separately.
+- The Codex sandbox is read-only by default. On the machine hosting a Worker, you can [allow that Codex Worker to edit its workspace and run tests](docs/en/Workers.md#codex-workspace-writes). Pasa manages its own local files separately.
 - Jobs and delivery receipts persist in `.pasa/pasa.sqlite`. Pasa stores job content in plain text. The console’s latest 300 chat messages live in memory and clear on exit.
 - On restart, queued work continues. Previously running jobs become `interrupted`. Inspect `/show j1` before using `/resume j1` with your job ID. Without a resumable session, recovery starts from the original goal.
 - [Recovery details](docs/en/Reference.md#state-and-recovery) · [Offline installation](docs/en/Reference.md#offline-installation) · [Updates](docs/en/Updates.md)

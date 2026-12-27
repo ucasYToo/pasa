@@ -33,7 +33,16 @@ export function shadowResponse(kind: ShadowTurn["kind"], text: string, note = ""
 interface PAInput {
   traceId: string;
   spanId: string;
-  kind: "schedule" | "brief";
+  kind: "schedule" | "brief" | "mesh";
+  mesh?: {
+    requestId: string;
+    nodeId?: string;
+    type: "consult" | "dispatch";
+    phase: "assess" | "request" | "release";
+    decision?: "allow" | "reject" | "owner";
+    reply?: string;
+    error?: string;
+  };
   text: string;
   name?: string;
   notification?: "auto" | "always" | "quiet";
@@ -77,7 +86,9 @@ export class ShadowInbox {
 
   private readonly paInputs: PAInput[] = [];
   input(item: PAInput) {
-    this.paInputs.push(item);
+    const existing = this.paInputs.findIndex(input => input.spanId === item.spanId);
+    if (existing >= 0) this.paInputs[existing] = item;
+    else this.paInputs.push(item);
     if (this.paInputs.length > maxInputs) this.paInputs.shift();
     this.refresh?.();
   }
@@ -109,6 +120,14 @@ export class ShadowInbox {
     this.entries.push({ role, traceId, text, at: Date.now(), command });
     if (this.entries.length > 300) this.entries.shift();
     this.refresh?.();
+  }
+
+  privateConversation(visitor: string, repeated: (requestId: string) => boolean) {
+    const messages = this.entries.slice(-50).filter(e => e.role === "user" || e.role === "pa").map(e => e.text);
+    for (const m of this.paInputs) {
+      if (m.mesh?.nodeId && m.mesh.nodeId !== visitor && m.mesh.reply && !repeated(m.mesh.requestId)) messages.push(m.mesh.reply);
+    }
+    return messages;
   }
 
   exchange(traceId: string) {

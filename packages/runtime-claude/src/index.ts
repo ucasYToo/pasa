@@ -80,6 +80,8 @@ async function run(config: ProcessConfig, request: Request): Promise<string> {
   claudeModels.validate(options);
   const args = [
     ...streamArgs, "--tools", options.tools === "none" ? "" : "Read,Glob,Grep",
+    // @file attachments can be expanded before model tools are considered.
+    ...(options.tools === "none" ? ["--settings", JSON.stringify({ permissions: { deny: ["Read", "Glob", "Grep"] } })] : []),
     ...(options.ephemeral ? ["--no-session-persistence"] : []),
     request.resume ? "--resume" : "--session-id", id,
   ];
@@ -118,7 +120,7 @@ const workspace = {
   entry: "CLAUDE.md", skillRoots: [".claude/skills"], discovery: "disabled", instructionField: "--append-system-prompt",
 } as const;
 
-export const claudePlugin = withRuntimeModels(definePlugin({
+const createClaudePlugin = (restricted: boolean) => withRuntimeModels(definePlugin({
   manifest: {
     id: "runtime-claude",
     version: "0.1.0",
@@ -126,8 +128,14 @@ export const claudePlugin = withRuntimeModels(definePlugin({
     provides: { [runtimeProviderKey]: "1.0.0" },
   },
   schema: { parse: parseConfig },
-  setup(ctx, config) {
+  setup(ctx, parsed) {
+    const config: ProcessConfig = restricted ? { ...parsed, textOnly: true, environmentKeys: [
+      "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+    ] } : parsed;
     provideProcess(ctx, "claude", config, request => run(sessionConfig(config, request.options), request),
       undefined, { workspace });
   },
 }), claudeModels, workspace);
+
+export const claudePlugin = createClaudePlugin(false);
+export const restrictedClaudePlugin = createClaudePlugin(true);

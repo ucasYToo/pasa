@@ -73,7 +73,7 @@ export function createWechatPlugin(load: LoadBinding = () => { throw new Binding
 
       ctx.provide(key, {
         instance: chat.instance,
-        capabilities: { acknowledgements: false, replyTo: true, suggestedReplies: "text" },
+        capabilities: { privateOwner: true, acknowledgements: false, replyTo: true, suggestedReplies: "text" },
         async *receive(cancel, onReady, onAccepted) {
           const signal = AbortSignal.any([cancel, lifetime.signal]);
           let cursor = store.get(scope + "cursor") ?? "";

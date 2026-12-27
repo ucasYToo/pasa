@@ -140,6 +140,17 @@
 .pp-stream { flex:1; overflow-y:auto; overscroll-behavior:contain; min-height:0; scrollbar-width:thin; scroll-padding-block:22px; padding:24px max(var(--pp-pad),(100% - 870px)/2) 10px }
 .pp-message { display:flex; gap:10px; align-items:flex-start; margin-bottom:26px }
 .pp-message:last-child { margin-bottom:10px }
+.pp-mesh .pp-avatar { background:#e5f5f6; color:#087e85; border:1px solid #caebec }
+.pp-mesh .pp-status.pp-blue { color:#096f77; background:#e3f5f5 }
+.pp-mesh .pp-message-meta strong { min-width:0; max-width:100% }
+.pp-mesh-card { border:1px solid #dce9ef; border-radius:4px 15px 15px 15px; padding:12px 15px; max-width:100%; background:linear-gradient(110deg,#f2fbfc,#f8f9ff) }
+.pp-mesh-card .pp-text { margin:0 0 9px; white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; max-height:12em; overflow:auto; line-height:1.65 }
+.pp-mesh-card .pp-message-meta { margin-top:4px; gap:6px 14px }
+.pp-mesh-card a.pp-link { display:inline-flex; align-items:center; text-decoration:none }
+.pp-mesh-card a.pp-link:hover { text-decoration:underline }
+.pp-mesh-answer { margin:0 0 8px; font-size:14px; border-left:2px solid #a4d4d5; padding-left:10px }
+.pp-mesh-answer summary { color:#127079; font-size:12px; cursor:pointer; width:fit-content }
+.pp-mesh-answer[open] summary { margin-bottom:5px }
 .pp-mine { justify-content:flex-end }
 .pp-avatar { flex-shrink:0; width:36px; height:36px; border-radius:13px; display:grid; place-items:center; color:#4168cb; background:linear-gradient(160deg,#f0efff,#e7efff) }
 .pp-message-body { display:flex; flex-direction:column; align-items:flex-start; gap:6px; max-width:calc(100% - 46px); min-width:0 }

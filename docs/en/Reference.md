@@ -6,11 +6,11 @@
 
 ## Offline installation
 
-Download [pasa-cli-0.1.1.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.1.1/pasa-cli-0.1.1.tgz) from GitHub Releases. Open a terminal in the download folder. The archive bundles its runtime dependencies, so you can install and try it offline.
+Download [pasa-cli-0.2.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.2.0/pasa-cli-0.2.0.tgz) from GitHub Releases. Open a terminal in the download folder. The archive bundles its runtime dependencies, so you can install and try it offline.
 
 ```sh
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.1.1.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.2.0.tgz
 export PATH="$prefix/bin:$PATH"
 pasa --version
 pasa --demo
@@ -64,6 +64,10 @@ Web defaults to `127.0.0.1:4173`. Use the URL printed in the terminal. Use `pasa
 **Stopping Pasa**　`pasa --web` runs in the foreground. Keep its terminal open while you use it. Press Ctrl+C there, click the power button in the top bar, or choose **Settings → Service & accounts → Stop Pasa**. For a console without password login, you can also run `pasa stop` for port 4173 or `pasa stop --port 4175` with the actual Web port. This stops that instance, including IM and schedules. Active tasks may be interrupted. [Start at login](Autostart.md) keeps its current setting.
 
 [Runtime setup and verification](Runtimes.md) covers local login for all three providers. On macOS, Pasa looks for the desktop app's bundled `dsh` first. Sign in through the app. If `DEEPSEEK_API_KEY` is already set, use `"provider": "deepseek-account"` to select the desktop account explicitly. All three real runtimes send model inputs to their respective services. The offline echo is useful for testing jobs, persistence and file monitoring. Use `/job` to request a job there.
+
+## Mesh hub
+
+Direct LAN and Tailscale connections need no hub. If nodes cannot reach each other, run `pasa hub` in a dedicated directory. This starts only the hub. It listens on `127.0.0.1:43940` by default and uses native TLS over TCP. Use `--host` to select an address or `--port 0` for an available port. In another terminal in the same directory, run `pasa hub code mesh.example.com:43940` with a reachable hostname and the actual port. The output is a reusable, privileged join code. Keep it out of PA chats. A separate single-use invitation grants delegation rights. See [deployment, three local processes and credential rotation](Mesh.md#self-hosted-hub).
 
 ## Remote console
 
@@ -131,12 +135,13 @@ Say good morning in my preferred language
 | Where | What you can do |
 | --- | --- |
 | Overview `#overview` | Open PA, Shadow or a Worker. Check active jobs, queued messages, today's usage, seven-day trends and recent results. See [metric definitions](Execution-Trace.md#overview-metrics). |
-| [Pasa Club](Workers.md) `#workers` | PA and Shadow stay pinned. Expand sessions under each Worker. The name shows its default runtime. Each list opens with five sessions and expands five at a time. Select an avatar to configure the member. |
+| [Pasa Club](Workers.md) `#workers` | PA and Shadow stay pinned. Expand sessions under each Worker. The name shows its default runtime. Each list opens with five sessions and expands five at a time. Select a local member’s avatar to configure it. Paired remote Workers also appear here. Each new remote job starts a separate session. |
 | Club → Pasa `#pa` | Read Web and IM in one conversation. Filter by source, correspondent, keyword or failure. Follow [primary traces](Execution-Trace.md) from request to assignment and report. Interrupt a turn or start a new session. Switching sessions cancels pending checks while dispatched Workers continue. |
 | Club → Shadow `#shadow-agent` | Inspect copies, consultations, heartbeats, job starts and reviews in read-only chat. Open a message's trace to inspect that turn. Activity, memory and settings remain separate views. |
 | Club → Memory | Locate the agent folder, edit local Markdown files, inspect revisions and restore them. A Worker's daily notes link to each run's final reply. See [role instructions and workspace skills](Daily-Memory.md). |
 | **Settings → Memory review** | Handoff defaults to 03:00 on the Pasa host. Try asking PA “Review memory at 02:30 every day and prioritize open tasks.” To see results now, save your instructions and select **Review now**. This calls real models and writes memory files. Simulated runtimes skip reviews. |
 | Settings → [Debug mode](Debug.md) `#settings` | Off by default. Expand individual PA, Shadow and Worker turns in traces for system instructions, actual input and final output. The choice persists with the job store across restarts. Recordings expire after seven days. |
+| [Mesh](Mesh.md) `#mesh` | Optional, off by default. Set [consultation and dispatch](Mesh.md#three-independent-settings) separately for each direction. Choose deny, allow, receiving PA judgment or receiving owner approval for each. Outbound replies can go directly, via PA judgment or to the owner for review (default). Share only the Workers you select. Grants last until revoked unless you set [limits](Mesh.md#ongoing-and-temporary-access). Old `#pack` links still work. |
 | Club → Search `#club-search` | Search messages, jobs, results and tool names. Use `#traces` to filter historical technical events by date, trace, session, runtime or job. |
 | [Tasks](Schedules.md) `#tasks` | Configure PA schedules and Shadow heartbeats. Filter run history and click a job title to open its Club session. Authorized observations of local sessions are read-only. |
 | Settings `#settings` | Choose PA and Shadow runtimes, models and effort, configure the shared workspace or follow the startup template. Use `#channels` for private chats and `#goals` for [file watches](Goals.md). |
@@ -145,17 +150,17 @@ Choose PA's directory under **Settings → Workspace & runtime**. Type a path, b
 
 Existing bookmarks such as `#chat`, `#sessions`, `#shadow-session`, `#memory` and `#prompts` still open the corresponding member and tab in Club. Press ⌘K or Ctrl+K to search for a setting, member or job. Try `WeChat`, `autostart` or an exact task ID such as `#12` or `j12`. Use arrows and Enter to navigate or Esc to close. Club can filter active sessions or unread results.
 
-Delegating from Tasks takes you to PA chat for the acknowledgment, clarification or job card. If submission fails the form keeps your request. Overview links recent messages and their traces separately. Select interrupted work to review the matching records before choosing whether to resume. See Settings for the Pack collaboration roadmap.
+Delegating from Tasks takes you to PA chat for the acknowledgment, clarification or job card. If submission fails the form keeps your request. Overview links recent messages and their traces separately. Select interrupted work to review the matching records before choosing whether to resume.
 
 On a persistent macOS or Linux instance, open [Settings → Local observation](Hooks.md) and turn on Claude Code, Codex or DeepSeek Harness (DSH). **One switch covers all working directories** that use the same runtime configuration. Review Pasa’s commands in Codex via `/hooks`. Quit DSH before changing its switch and reopen it afterwards.
 
 In **Pasa Club → Local sessions**, select a runtime to see read-only conversations and traces across repositories. Pasa keeps new prompts, final replies and step metadata locally for seven days. It skips Pasa-managed sessions and does not scan history. Switching off removes this instance’s registration and hides the records.
 
-Shadow heartbeats can use a snapshot of active jobs. Customize patrols through instructions. Pack networking, arbitrary scheduled scripts and Webhook dispatch remain unavailable. Executor plugins can implement approvals.
+Shadow heartbeats can use a snapshot of active jobs. Customize patrols through instructions. Arbitrary scheduled scripts and Webhook dispatch remain unavailable. Executor plugins can implement approvals.
 
 ## State and recovery
 
-The [default configuration](../../examples/codex.json) uses one Codex stdio app-server, routing by thread and turn in a read-only sandbox. PA resumes its primary session by working directory and handles messages in order. The built-in executor runs up to three independent sessions concurrently, serializing jobs in each Worker session.
+The [default configuration](../../examples/codex.json) uses one Codex stdio app-server, routing by thread and turn. The sandbox is read-only by default. In [Pasa Club → local Worker → Settings](Workers.md#codex-workspace-writes), choose Codex explicitly for a regular Worker and enable `workspaceWrite` to let it edit files and run tests. PA resumes its primary session by working directory and handles messages in order. The built-in executor runs up to three independent sessions concurrently, serializing jobs in each Worker session.
 
 Delegate in natural language or send `/job --key tides Explain tides` through Web, IM or CLI. PA may delegate, clarify or answer directly. The host validates, saves and numbers jobs declared in trusted final replies. The offline example's fake PA responds deterministically to `/job`. Disabling `assistant.config.allowModelDispatch` stops new assignments from all entry points.
 
@@ -187,6 +192,8 @@ The host buffers output until successful completion and parses trailing markers 
 A batch holds up to eight jobs. Each accepts only `key` and `goal`. Model keys have a separate `pa:` prefix. A replay must reuse the same keys and goals. All jobs go through the same executor. The host configures access and working directories. After validating the entire batch, the host queues it in one SQLite transaction. The primary conversation receives the text and actual IDs or a failure notice if validation or submission fails. Interruption discards incomplete control blocks. See the [parser](../../packages/core/src/reply.ts) and [interaction tests](../../test/assistant.test.mjs).
 
 ### PA reply protocol v2
+
+For [incoming Mesh requests](Mesh.md#permission-for-each-launch), submit at most one job with an explicit `workerId` and `permission` and the original `goal`. Local continuation, rerouting and management actions are unavailable. The continuation example below applies to ordinary local requests.
 
 PA defaults to v2 and still accepts v1. If 108 is the latest job number, PA could ask the original Worker to continue job 105 as follows.
 
@@ -227,6 +234,7 @@ The demos print `echo: Hello, Pasa.` and `stream: HELLO, PASA.` respectively. Su
 | `@pasa/runtime-codex` | Thread creation, resumption, interruption and stream normalization through app-server |
 | `@pasa/store-sqlite` | File-based memory plus jobs, sessions, asynchronous checks and traces |
 | `@pasa/executor-local`, `@pasa/executor-workers` | Single-executor contract and [named Workers](Workers.md) with separate session recovery points |
+| `@pasa/pack` | [Mesh](Mesh.md) device discovery, pairing, grants, direct or hub transport, delegation to a designated Worker, job correlation and result delivery |
 | `@pasa/runtime-fake-echo`, `@pasa/runtime-fake-stream` | Interchangeable test runtimes. The stream variant supports chunks, interruption and in-process resume handles |
 | `@pasa/runtime-claude`, `@pasa/runtime-deepseek` | Claude Code and DeepSeek Harness adapters sharing `runtime-process` for subprocess management |
 | `@pasa/channel-web`, `@pasa/channels-im` | Local console and private chat connections |

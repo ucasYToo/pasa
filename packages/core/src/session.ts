@@ -15,6 +15,7 @@ import {
 
 export interface SessionOptions extends RuntimeSelection {
   readonly cwd?: string;
+  readonly workspaceWrite?: boolean;
   readonly inspector?: TurnInspector;
   readonly keepAlive?: boolean;
   readonly ephemeral?: boolean;
@@ -77,10 +78,14 @@ export const corePlugin = definePlugin({
       if (options.ephemeral && (options.keepAlive || options.resumeId !== undefined)) {
         throw new TypeError("An ephemeral turn cannot resume or keep a session alive");
       }
+      if (options.workspaceWrite && (options.residentRole || options.keepAlive || options.ephemeral || options.tools)) {
+        throw new TypeError("Workspace writes require a regular Worker session");
+      }
       if (options.resumeId && !runtime.resume) throw new Error("Runtime cannot resume sessions");
-      const settings = options.instructions || options.tools || options.model || options.effort || options.cwd || options.ephemeral !== undefined ? {
+      const settings = options.instructions || options.tools || options.model || options.effort || options.cwd || options.workspaceWrite || options.ephemeral !== undefined ? {
         ...runtimeSelection(options),
         ...(options.cwd && { cwd: options.cwd }),
+        ...(options.workspaceWrite === true && { workspaceWrite: true }),
         ...(options.ephemeral !== undefined && { ephemeral: options.ephemeral }),
         ...(options.keepAlive && runtime.releaseMain && { keepAlive: true, residentRole: options.residentRole ?? "pa" }),
         ...(options.instructions && { instructions: options.instructions }),

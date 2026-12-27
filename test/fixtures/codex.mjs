@@ -8,6 +8,7 @@ const notify = (method, params) => send({ method, params });
 const active = new Map();
 const instructions = new Map();
 const directories = new Map();
+const sandboxes = new Map();
 const occupied = new Map();
 const lifecycle = { resumed: [], forked: [], unsubscribed: [] };
 const writerConflict = id => `thread ${id} already has an active writer`;
@@ -34,6 +35,10 @@ function start(threadId, text, turnId, { model, effort }) {
   active.set(threadId, turn);
   notify("turn/started", { threadId, turn: { id: turnId, status: "inProgress" } });
   if (text === "exit") process.exit(7);
+  if (text === "disallowed-tool") {
+    notify("item/started", { threadId, turnId, item: { id: "1", type: "mcpToolCall", tool: "lookup" } });
+    return; // The host must interrupt the turn.
+  }
   if (text === "named-tools") {
     const items = [
       { id: "1", type: "mcpToolCall", tool: "lookup_document", server: "PRIVATE_SERVICE", arguments: "PRIVATE_BODY" },
@@ -53,6 +58,7 @@ function start(threadId, text, turnId, { model, effort }) {
   if (text === "writer-conflict-after-start") return finish(threadId, "failed", { message: writerConflict(threadId) });
   if (text === "writer-probe") return jsonAnswer(threadId, turnId, { threadId, system, turns });
   if (text === "cwd-probe") return jsonAnswer(threadId, turnId, { cwd: directories.get(threadId), base: process.cwd(), pid: process.pid });
+  if (text === "sandbox-probe") return jsonAnswer(threadId, turnId, sandboxes.get(threadId));
   if (text === "lifecycle") return jsonAnswer(threadId, turnId, { ...lifecycle, model, effort });
   if (text.startsWith("【内部事件】\n")) {
     const [, body, marker, ...instructions] = text.split("\n");
@@ -124,6 +130,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ userAgent: "codex-mock" });
   } else if (method === "initialized") {
     initialized = true;
+  } else if (method === "config/read") {
+    assert.ok(initialized && isAbsolute(params.cwd));
+    assert.equal(params.includeLayers, false);
+    reply({ config: { mcp_servers: { sample: { args: ["PRIVATE"] }, secondary: { enabled: true } } } });
   } else if (method === "model/list") {
     assert.ok(initialized);
     if (!params.cursor) {
@@ -142,12 +152,23 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(params.model, undefined);
     assert.equal(params.effort, undefined);
     assert.ok(isAbsolute(params.cwd));
-    assert.equal(params.sandbox, "read-only");
+    const write = params.sandbox === "workspace-write";
+    if (write) {
+      assert.notEqual(method, "thread/fork");
+      assert.ok(!params.ephemeral);
+      assert.deepEqual(params.config.sandbox_workspace_write, { network_access: false, writable_roots: [] });
+    } else assert.equal(params.sandbox, "read-only");
     assert.equal(params.approvalPolicy, "never");
-    if (/影子 Shadow|与用户沟通的主助手/.test(params.developerInstructions ?? "")) {
+    if (params.config?.features?.shell_tool === false || /影子 Shadow|与用户沟通的主助手/.test(params.developerInstructions ?? "")) {
+      assert.equal(params.sandbox, "read-only");
       assert.equal(params.config.web_search, "disabled");
-      assert.equal(params.config.features.shell_tool, false);
-      assert.equal(params.config.features.multi_agent, false);
+      assert.deepEqual(params.config.mcp_servers, { sample: { enabled: false }, secondary: { enabled: false } });
+      assert.equal(params.config.project_doc_max_bytes, 0);
+      assert.deepEqual(params.runtimeWorkspaceRoots, []);
+      if (method === "thread/start") assert.deepEqual(params.environments, []);
+      for (const feature of ["shell_tool", "multi_agent", "unified_exec", "hooks", "plugins", "goals", "view_image"]) {
+        assert.equal(params.config.features[feature], false);
+      }
     }
     let threadId = method === "thread/start" ? "thread-" + process.pid + "-" + ++threads : params.threadId;
     if (method === "thread/resume") lifecycle.resumed.push(threadId);
@@ -178,13 +199,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     instructions.set(threadId, params.developerInstructions);
     directories.set(threadId, params.cwd);
+    sandboxes.set(threadId, params.sandbox);
     if (params.ephemeral) {
       assert.equal(method, "thread/start");
       assert.equal(params.config.project_doc_max_bytes, 0);
       assert.equal(params.config.features.memories, false);
     }
     const ephemeral = params.ephemeral && params.developerInstructions !== "unconfirmed";
-    reply({ thread: { id: threadId, forkedFromId, ephemeral } });
+    const writableRoots = params.developerInstructions === "unexpected-extra-root" ? ["/unrelated"] : [];
+    reply({ thread: { id: threadId, forkedFromId, ephemeral }, cwd: params.cwd, approvalPolicy: params.approvalPolicy,
+      sandbox: { type: write ? "workspaceWrite" : "readOnly", networkAccess: params.developerInstructions === "unsafe-network", writableRoots } });
   } else if (method === "turn/start") {
     const turnId = "turn-" + ++turns;
     const text = params.input[0].text;

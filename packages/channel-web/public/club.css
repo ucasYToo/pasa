@@ -78,6 +78,21 @@
 .club-directory svg { width:16px }
 .club-directory a:hover { background:#ededfc; color:var(--iris) }
 
+.club-peer { padding:4px 0 }
+.club-peer-label,.club-peer-access { display:flex; align-items:center; gap:7px; min-width:0; font-size:12px; color:var(--sub) }
+.club-peer-label { margin:3px 8px; padding:6px 9px; background:linear-gradient(110deg,#e9effe,#e8f8f7); border-radius:9px }
+.club-peer-label strong { font-weight:610; color:#373f71 }
+.club-peer-label .hint { font-size:11px }
+.club-presence { width:7px; height:7px; background:#9ca2b2; border-radius:50%; flex:none }
+.club-presence.online { background:#14b587; box-shadow:0 0 0 3px #14b58714 }
+.club-peer .club-engine { color:#416c88 }
+.club-remote .club-identity .hint { white-space:normal; overflow-wrap:anywhere }
+.club-peer-access { flex-wrap:wrap; margin-top:10px }
+.club-peer-access svg { width:16px; height:16px; color:var(--iris) }
+.club-peer-access>span { padding:3px 8px; border-radius:7px; background:#f0f0ff; color:#514bc0 }
+.club-peer-access>.hint { padding-inline:0; color:var(--muted); background:none }
+.club-remote .club-heading>a[aria-label=Mesh]:not(.club-face) { flex:none }
+
 .club-header { background:linear-gradient(122deg,#fff 35%,#f8f8ff); border-bottom:var(--edge); padding:15px 26px 0; flex:none }
 .club-heading { gap:10px }
 .club-heading .club-back { display:none }
@@ -117,6 +132,9 @@
 .club-assignment svg,.club-run-line svg { width:14px; height:14px }
 .club-run-line { font-size:12px; flex-wrap:wrap; gap:7px 13px; color:var(--muted); margin-bottom:9px }
 .club-run-line>a { color:var(--iris); gap:4px }
+.club-peer-copy summary { cursor:pointer; font-size:12px; color:var(--muted) }
+.club-peer-copy summary:hover { color:var(--iris) }
+.club-peer-copy[open] summary { margin-bottom:6px }
 .club-run-directory { display:inline-flex; gap:4px; min-width:0; max-width:min(46%,240px); align-items:center }
 .club-user-text { display:flex; justify-content:flex-end; margin:0 0 18px }
 .club-user-text p { white-space:pre-wrap; overflow-wrap:anywhere; max-width:82%; color:#343559; background:#ededff; padding:10px 15px; border-radius:16px 5px 16px 16px }

@@ -140,6 +140,8 @@ export interface RuntimeSession {
 export interface RuntimeSessionOptions extends RuntimeSelection {
   /** Resolved host workspace for this session when it differs from the provider default. */
   readonly cwd?: string;
+  /** Explicitly allow a Worker to write in its runtime workspace. */
+  readonly workspaceWrite?: boolean;
   /** The host will resume this foreground session between turns. */
   readonly keepAlive?: boolean;
   /** A fresh, single-use session. Avoid local history where supported by the adapter. */

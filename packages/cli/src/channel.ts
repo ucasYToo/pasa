@@ -3,6 +3,8 @@ import { webConsoleKey, type Admin, type WebMessage } from "@pasa/channel-web";
 import { localHooksKey } from "@pasa/observer-hooks";
 import { assistantKey, delegation, ShadowInbox, type AssistantReply } from "@pasa/core";
 import type { Kernel } from "@pasa/kernel";
+import { packKey } from "@pasa/pack";
+import { MeshApprovals } from "./mesh-approvals.js";
 import {
   RuntimeBusyError, debugStoreKey, channelAdapterKey, conversationStoreKey, jobExecutorKey, jobStoreKey, checkStoreKey,
   type ConversationStore, type ChannelAdapter, type ChannelAddress, type ChannelInstance, type ChannelMessage, type ChannelReply,
@@ -140,6 +142,14 @@ export async function runChannel(
   const routes = kernel.get(conversationStoreKey);
   // Transport deduplication follows the account across changes of context.
   const receipts = mirror?.incoming ?? routes;
+  const approvals = !mirror && kernel.has(packKey) ? new MeshApprovals(kernel.get(packKey), routes,
+    [...channels.values()].filter(s => s.channel !== "web" && s.adapter.capabilities.privateOwner).map(s => ({
+      owner: s.owner, linkId: s.linkId, label: [channelName[s.channel], ...(s.peer !== s.ownerId ? [s.peer] : []),
+        s.ownerId, s.address.accountId].join(" · "),
+      listening: () => imStatuses.get(s.linkId) === "listening",
+      send: message => s.adapter.send(s.address, message),
+    }))) : undefined;
+  if (approvals) signal.addEventListener("abort", () => approvals.close(), { once: true });
   const assistant = kernel.get(assistantKey);
   const scope = JSON.stringify([prefs?.file, primary.owner]);
   const prior = !mirror && history?.previous?.scope === scope ? history.previous : undefined;
@@ -311,6 +321,7 @@ export async function runChannel(
         bootstrapStep: manage?.bootstrapStep(), bootstrapWorkerId: manage?.bootstrapWorkerId(), bootstrapGreeting: manage?.greeting() };
     }, admin && {
       ...admin,
+      ...(approvals && admin.pack && { pack: approvals.console(admin.pack) }),
       ...(observation && { observation }),
       workerDirectory(text, requested) {
         const route = delegation(text, requested)?.route;
@@ -359,9 +370,10 @@ export async function runChannel(
     const incoming = incomingKey(owner, message.id);
     if (receipts.get(incoming)) return;
     if (!admitted.has(incoming)) {
+      approvals?.accepted(owner);
       const traceId = randomUUID();
       admitted.set(incoming, traceId);
-      inbox.receive("user", traceId, message.text);
+      if (!/^\/mesh(?:\s|$)/.test(message.text.trim())) inbox.receive("user", traceId, message.text);
     }
     return incoming;
   }
@@ -373,9 +385,18 @@ export async function runChannel(
     const traceId = admitted.get(incoming)!;
     admitted.delete(incoming);
     const { owner } = source;
-    remember(traceId, source, message.id);
     receipts.set(incoming, traceId);
     const line = message.text.trim();
+    if (/^\/mesh(?:\s|$)/.test(line)) {
+      const reply = await approvals?.command(owner, line) ?? { text: "此会话未启用 Mesh。 / Mesh unavailable here." };
+      if (source.channel === "web") record({ ...sender(source), id: message.id, role: "user",
+        text: line, status: "received", at: Date.now() });
+      try {
+        await deliver(source, { ...reply, kind: "system" }, false, "out:" + randomUUID(), undefined, message.id);
+      } catch { console.warn("Mesh 审批回执未送达，请在 Web 查看。"); }
+      return;
+    }
+    remember(traceId, source, message.id);
     const isCommand = line.startsWith("/") && !/^\/job(?:\s|$)/.test(line);
     const started = performance.now();
     const id = viewId(source, message.id);
@@ -420,7 +441,10 @@ export async function runChannel(
 
   async function listen(source: Endpoint) {
     try {
-      for await (const message of source.adapter.receive(signal, () => status(source, "listening"), m => admit(source, m))) {
+      for await (const message of source.adapter.receive(signal, () => {
+        status(source, "listening");
+        approvals?.refresh();
+      }, m => admit(source, m))) {
         if (signal.aborted) return;
         foreground++;
         try { await respond(source, message); } finally { foreground--; }
@@ -441,6 +465,7 @@ export async function runChannel(
   try {
     await Promise.all(listeners);
   } finally {
+    approvals?.close();
     await stopUpdates?.();
     await close?.();
     await greeting;

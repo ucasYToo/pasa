@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { toolMetadata, type Job, type RuntimeEvent, type TraceContext, type TraceEvent, type TraceInput, type TraceOperation, type TraceStore } from "@pasa/types";
+import { toolMetadata, type Job, type MeshRelease, type RuntimeEvent, type TraceContext, type TraceEvent, type TraceInput, type TraceOperation, type TraceStore } from "@pasa/types";
 
 type Outcome = Exclude<TraceInput["phase"], "started" | "observed">;
 
@@ -51,12 +51,12 @@ export class ExecutionTrace {
     });
   }
 
-  message(job?: Job, traceId?: string): TraceEvent {
+  message(job?: Job, traceId?: string, plugin = "assistant"): TraceEvent {
     return this.record({
       traceId: job?.traceId ?? traceId ?? randomUUID(), spanId: randomUUID(), parentSpanId: null,
       causationId: null, jobId: job?.id ?? null, sessionId: this.mainSession(),
       actor: "user", operation: "message", phase: "started", durationMs: null,
-      runtime: this.runtime, plugin: "assistant",
+      runtime: this.runtime, plugin,
     });
   }
 
@@ -92,6 +92,15 @@ export class ExecutionTrace {
 
   history(job: Job) {
     return this.store.list({ jobId: job.id });
+  }
+
+  meshRelease(traceId: string, action: MeshRelease) {
+    const history = this.store.list({ traceId });
+    const root = [...history].reverse().find(e => e.operation === "message" && e.plugin === "mesh" && e.phase === "started");
+    if (!root) return;
+    const step = this.child(root, action === "pending" || action === "rejected" ? "approval" : "delivery",
+      "pa", "mesh." + action, root.sessionId, history.at(-1)?.id);
+    this.end(step, action === "rejected" ? "cancelled" : "completed");
   }
 
   dispatch(job: Job, source?: TraceEvent): TraceEvent {

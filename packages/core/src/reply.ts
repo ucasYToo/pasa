@@ -136,7 +136,7 @@ function validateJobs(value: unknown, allowEmpty: boolean, traceId?: string): Jo
     throw new Error("Invalid job count");
   }
   const numbered = traceId !== undefined && object(value[0]) && "id" in value[0];
-  const fields = numbered ? ["id", "goal", "workerId", "continueFrom", "etaMinutes"] : ["key", "goal", "workerId"];
+  const fields = numbered ? ["id", "goal", "workerId", "continueFrom", "etaMinutes", "permission"] : ["key", "goal", "workerId"];
   const keys = new Set<string>();
   return value.map((job, index) => {
     if (!object(job) || Object.keys(job).some(field => !fields.includes(field))
@@ -146,12 +146,13 @@ function validateJobs(value: unknown, allowEmpty: boolean, traceId?: string): Jo
     }
     const task = { goal: job.goal.trim(), ...(typeof job.workerId === "string" && { workerId: job.workerId }) };
     if (numbered) {
-      const { id, continueFrom, etaMinutes } = job;
+      const { id, continueFrom, etaMinutes, permission } = job;
+      if ("permission" in job && permission !== "readOnly" && permission !== "full") throw new Error("Invalid execution permission");
       if (!positive(id) || id !== value[0].id + index
           || ("continueFrom" in job && (!positive(continueFrom) || continueFrom >= id))
           || ("etaMinutes" in job && !positive(etaMinutes))) throw new Error("Invalid job numbering");
       // A replay cannot claim fresh IDs by changing the proposed numbers.
-      return { ...task, id: "j" + id, key: `pa:v2:${traceId}:slot:${index}`,
+      return { ...task, ...(permission === "readOnly" || permission === "full" ? { permission } : {}), id: "j" + id, key: `pa:v2:${traceId}:slot:${index}`,
         ...(positive(continueFrom) && { continueFrom: "j" + continueFrom }),
         ...(positive(etaMinutes) && { etaMinutes }) };
     }

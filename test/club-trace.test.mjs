@@ -7,6 +7,24 @@ const first = {
   createdAt: 100, updatedAt: 140, output: "发现一处错字", deliveredAt: 160,
   report: { outcome: "done", text: "已经找到错字。" },
 };
+
+test("a Mesh sender sees the local assignment, wait, released answer and PA reply only", () => {
+  const target = { ...first, workerId: "pack." + "f".repeat(32), sessionId: "PRIVATE" };
+  const [round] = clubRounds([target], [
+    event(1, "start", "job.dispatch", "started", {actor:"pa"}),
+    event(2, "wait", "job.execute", "started"),
+    event(3, "turn", "runtime.turn", "started", { sessionId: "PRIVATE" }),
+    event(4, "tool", "tool", "completed", { toolName: "PRIVATE" }),
+    event(5, "call", "model", "observed", { runtime:"PRIVATE" }),
+    event(6, "wait", "job.execute", "completed", { durationMs: 4 }),
+  ]);
+  assert.deepEqual(round.rows.map(row => row.kind), ["input", "run", "output", "report"]);
+  assert.equal(round.rows[1].title, "Mesh");
+  assert.equal(round.rows[1].duration, 4);
+  assert.equal(round.rows[2].text, first.output);
+  assert.equal(round.attempts.length, 0);
+  assert.doesNotMatch(JSON.stringify(round), /PRIVATE/);
+});
 function event(sequence, spanId, operation, phase, extra = {}) {
   return {
     traceId: "request", jobId: "j1", actor: "worker", runtime: "script", spanId, operation, sequence, phase,
@@ -129,4 +147,12 @@ test("Worker turn links follow the actual runtime spans across recovery and cont
     { traceId: "follow", spanId: "continued", phase: "failed", occurredAt: 114 },
   ]);
   assert.doesNotMatch(JSON.stringify(rounds), /PRIVATE/);
+});
+
+test("a locally completed Mesh lookup is not yet delivered to the other node", () => {
+  const item = { id:"j6",traceId:"trace",permission:"readOnly",externalSource:{kind:"consult"},
+    status:"succeeded",createdAt:3,updatedAt:4,deliveredAt:5,report:{outcome:"done",text:"local draft"} };
+  const [round] = clubRounds([item], []);
+  assert.equal(round.lookup, true);
+  assert.match(round.rows.find(row=>row.kind==="report").state,/Mesh/);
 });

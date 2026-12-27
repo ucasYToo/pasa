@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  clubTarget, dayNotes, normalizedJobId, pageSize, panePath, sessionDraft, sessionPage, workerMatches,
+  clubTarget, dayNotes, normalizedJobId, pageSize, panePath, sessionDraft, sessionPage, workerMatches, meshPreview,
   clubCommand, clubDirectory, clubSubmission, clubMembers, clubPath, clubPlan, clubRequest, clubRoute, displayId, isUnread, latestAt, readKey,
 } from "../packages/channel-web/public/club-model.js";
 
@@ -280,4 +280,105 @@ test("Draft typed while PA considers a request follows the committed session onc
   assert.notEqual(sessionDraft(drafts, editor.id, committed.find(t => t.key === "j2")), draft);
   assert.notEqual(sessionDraft(drafts, reader.id, pending), draft);
   assert.equal(drafts.has(editor.id + "/ask-" + m.id), false);
+});
+
+test("Shared Workers appear on pairing, route through PA and leave history after disconnect", () => {
+  const id = "pack." + "6".repeat(32);
+  const data = { jobs: [], messages: [], packWorkers: [id], packNames: { [id]: "Workshop · Reviewer" } };
+  const [entry] = clubMembers({ workers: [] }, data, new Set());
+  assert.equal(entry.worker.name, "Mesh · Workshop · Reviewer");
+  assert.equal(entry.retired, false);
+  assert.equal(entry.sessions.length, 0);
+  const target = entry.worker;
+  assert.equal(clubCommand(target, undefined, "", "Check this"), "/job --worker " + id + " --new Check this");
+  assert.equal(clubDirectory(target, undefined, {}, "codex", {}), undefined);
+  assert.throws(() => clubCommand(target, undefined, "codex", "Override"));
+  assert.equal(clubTarget(clubPath(id, "new", "settings")).tab, "chat");
+  const completed = job(1, { workerId: id });
+  assert.equal(clubPlan(target, completed).parent, undefined);
+  const [retired] = clubMembers({ workers: [] }, { ...data, jobs: [completed], packWorkers: [] }, new Set());
+  assert.equal(retired.retired, true);
+  assert.equal(retired.sessions[0].latest, completed);
+});
+
+const remote = (id, capability, patch = {}) => ({
+  workerId: "pack." + id.repeat(32), nodeId: "garden", name: "Garden", capability,
+  workerName: capability === "worker" ? "Editor" : undefined,
+  available: true, status: "online", expiresAt: 0,
+  policy: { consult: "allow", dispatch: "pa", reply: "owner", rules: "PRIVATE" },
+  ...patch,
+});
+test("PA's sidebar preview shows only the latest inbound node and event type, preserving later chats", () => {
+  const earlier = { name: "Maple", receivedAt: 15, updatedAt: 88, capability: "draft" };
+  const latest = { name: "Garden", receivedAt: 21, capability: "consult", goal: "PRIVATE", proposedReply: "PRIVATE" };
+  const inbox = [latest, earlier];
+  assert.equal(meshPreview(), undefined);
+  assert.deepEqual(meshPreview(inbox), { preview: "Garden · 外部咨询", at: 21 });
+  assert.deepEqual(meshPreview([earlier], 10), { preview: "Maple · 外部文稿请求", at: 15 });
+  assert.deepEqual(meshPreview([{...latest, capability:"worker"}], 20), { preview: "Garden · 外部任务", at: 21 });
+  assert.equal(meshPreview(inbox, 21), undefined);
+  assert.equal(meshPreview(inbox, 22), undefined);
+});
+test("Club puts Mesh after local Workers, differentiates each direction and sends literal requests through PA", () => {
+  const peers = [remote("a", "consult"), remote("b", "worker", {workspaceWrite:true}), remote("c", "draft")];
+  const jobs = peers.map(({workerId}, i) => job(i + 1, {workerId}));
+  const entries = clubMembers(settings, { jobs, meshPeers: peers, messages: [], packWorkers: ["pack." + "0".repeat(32)] }, new Set());
+  assert.deepEqual(entries.map(m => m.worker.id), [editor.id, reader.id, ...peers.map(p => p.workerId).reverse()]);
+  assert.doesNotMatch(JSON.stringify(entries), /PRIVATE/);
+  for (const {worker, sessions, retired} of entries.slice(2)) {
+    const member = worker.id, prior = sessions[0].latest;
+    assert.equal(retired, false);
+    assert.equal(prior.workerId, member);
+    const dispatch = worker.mesh.capability === "worker";
+    assert.equal(worker.mesh.access, dispatch ? "pa" : "allow");
+    assert.equal(worker.mesh.reply, "owner");
+    assert.equal(worker.mesh.write, dispatch);
+    assert.ok(worker.name.includes("Garden"));
+    assert.equal(clubDirectory(worker, prior, {workerCwd: "path"}, "codex", {}), undefined);
+    assert.throws(() => clubCommand(worker, prior, "codex", "Override"));
+    for (const text of ["Plain text", "--runtime codex --continue j3 literal", "--new -- goal\nmore", "--"]) {
+      const command = clubCommand(worker, prior, "", text);
+      assert.equal(command, "/job --worker " + member + " " + (text.startsWith("--") ? "-- " : "") + text);
+      assert.deepEqual(clubRequest(command), {member, text});
+    }
+  }
+});
+
+test("Club uses exact local job/trace receipts and keeps revoked, denied, unknown and offline connections view-only", () => {
+  const peer = remote("a", "consult");
+  const workerId = peer.workerId;
+  const task = job(1, {workerId, status:"running"});
+  const request = ask(1, "/job --worker " + workerId + " Check public facts.");
+  const make = (meshPeers, status) => clubMembers({ workers: [] }, {
+    meshPeers, jobs: [task], messages: [request], meshOutgoing: [
+      {jobId: task.id, traceId: "other", status: "reviewing", name:"PRIVATE"},
+      {jobId: task.id, traceId: task.traceId, status, name: peer.name},
+    ],
+  }, new Set());
+  for (const [status, label] of [["pending", /主人审批/], ["reviewing", /PA 判断/], ["rejected", /已拒绝/]]) {
+    const [entry] = make([peer], status);
+    const thread = entry.sessions[0];
+    assert.equal(entry.sessions.length, 1);
+    assert.equal(thread.turns[0].request, request);
+    assert.match(thread.turns[0].remoteStatus, label);
+    assert.match(thread.preview, label);
+  }
+  const disabled = [
+    { status: "offline" }, { status: "unknown" }, { status: "disabled" }, { available: false },
+    { expiresAt: 1 }, { policy: {consult:"deny",dispatch:"allow",reply:"allow"} },
+  ];
+  for (const patch of disabled) {
+    const [entry] = make([{...peer, ...patch}], "pending");
+    assert.equal(entry.retired, true);
+    assert.equal(entry.sessions[0].latest, task);
+    assert.throws(() => clubCommand(entry.worker, task, "", "Override"));
+  }
+  const [entry] = make([], "revoked");
+  assert.equal(entry.retired, true);
+  assert.equal(entry.worker.name, peer.name);
+  assert.equal(entry.sessions[0].latest, task);
+  assert.doesNotMatch(JSON.stringify(entry), /PRIVATE/);
+  const [pending] = clubMembers({workers:[]}, {meshPeers: [], jobs: [], messages: [request]}, new Set());
+  assert.equal(pending.retired, true);
+  assert.equal(pending.sessions[0].title, "Check public facts.");
 });

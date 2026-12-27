@@ -137,6 +137,12 @@ export class PaMemoryIndex {
     return { ...this.state };
   }
 
+  // Use the existing PA snapshot only. An external request must not cause
+  // a search through other agents' private files or the local archive.
+  privateContext() {
+    return [...Object.values(this.preferences), ...this.files.map(f => f.content)];
+  }
+
   build(text: string, coreAlreadyLoaded = false) {
     const score = new Map<number, number>();
     for (const term of keywords(text)) {

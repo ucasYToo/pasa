@@ -6,7 +6,9 @@ You can chat with the primary agent (PA) on one model while a Worker uses anothe
 
 ## Pasa Club
 
-Run `npm run web -- examples/team-en.json` and open [Pasa Club](http://127.0.0.1:4173/#workers). PA receives requests and delivers results on the originating channel. PA and Shadow stay at the top of the list. Each Worker below them shows its default runtime. A Worker can have several sessions. Continuing a job keeps the conversation in its original session. Chat, trace, memory and settings all follow your selection.
+Run `npm run web -- examples/team-en.json` and open [Pasa Club](http://127.0.0.1:4173/#workers). PA receives requests and delivers results on the originating channel. PA and Shadow stay at the top of the list, with sessions grouped by Worker below. Local Workers can continue an existing session. Agents paired through [Mesh](Mesh.md#delegate-to-specific-workers) appear in a separate group below local members. Select a remote PA or Worker and send your goal to your own PA. New requests are unavailable offline or after revocation. The peer returns status and only the results cleared for sharing.
+
+On the receiving side, open the primary PA’s chat in Pasa Club to see requests and their status. Follow links to Mesh or to a local Worker session. Summaries survive restart. These incoming records do not send IM notifications. If PA delegates, the Worker starts a fresh session. The receiver controls the working directory, runtime, tool permissions and [outbound replies](Mesh.md#what-can-leave-this-instance).
 
 1. **Find a member or session.** Select a name to open the latest session or use the arrow to expand the list. Each member shows five recent sessions at first. Show more adds five at a time. When you open an older session, it keeps a place in the list. Search covers all loaded sessions. Press Enter to search messages and traces too. You can filter for unread results. On a phone, choose a member first and use the upper-left arrow to return. Each pulsing green dot represents one running job. Queued jobs count separately. The badge counts finished results this browser hasn't shown you, including failures and cancellations. A result becomes read when it scrolls into view in chat. Opening its trace leaves it unread. The browser stores only read markers for this feature.
 2. **Delegate work.** Describe the goal in a new session. Press Enter to send or Shift+Enter for a new line. The request goes to the same primary conversation. PA may ask a question first. Once PA delegates, the session starts with PA's avatar and a job card, followed by the Worker's activity and PA's report. You can inspect the raw Worker reply in the console. PA speaks to you in the main chat and IM.
@@ -110,6 +112,7 @@ Replace `executor-local` with `executor-workers` in your current configuration a
 | `name` | Nonempty display name. |
 | `runtime` | `inherit`, `codex`, `claude`, `deepseek`, `fake-stream` or `fake-echo`. |
 | `cwd` | An empty string selects `workers/<member ID>` under PA's directory. You can use an existing directory independently of runtime inheritance. Leave empty for web search. |
+| `workspaceWrite` | Off by default. Only regular Workers explicitly set to `"runtime": "codex"` can enable this with `true`. See [Codex workspace writes](#codex-workspace-writes). |
 | `instructions` | Optional instructions. Simulated runtimes demonstrate routing and output without interpreting them. |
 | `timeoutMs` | Integer from 0 to 2147483647 milliseconds, measured from execution start including first launch. Zero disables the limit. A timeout fails that job while others continue. |
 | `defaultWorker` | Member ID to use when no member is specified. It must exist in `workers`. |
@@ -117,6 +120,18 @@ Replace `executor-local` with `executor-workers` in your current configuration a
 A real PA can select a member via `jobs[].workerId` in its final response. The Worker receives its full instructions. The runtime controls access to its directory. Keep secrets out of instructions and check whether you can share the task with a new provider before switching.
 
 Open the member's **Memory → Memory files**. Once saved, its current nonempty resident memory documents accompany each execution. The original goal and idempotency key stay unchanged. Pasa matches memory by member ID, so reusing an ID also reuses the member's saved memory. See [memory and recovery](M2.md#memory-and-local-api).
+
+## Codex workspace writes
+
+Keep the default read-only sandbox for code reviews and configuration checks. To let a Worker edit code and produce test artifacts in a project, use the machine that hosts the Worker.
+
+1. In **Pasa Club**, select the local Worker's avatar and open **Settings**. Choose **Codex** explicitly for a regular Worker. The option is unavailable when inheriting PA's runtime or using public web search.
+2. Check the working directory. Below it, enable **Allow Codex to write to the workspace and run tests**. Save and reload if prompted. The Worker can now edit files in the workspace and run project tests. Use a trusted project because test scripts execute code too.
+3. For [cross-node work](Mesh.md#delegate-to-specific-workers), check the **Write** badge before creating the invitation. Changing write access in either direction requires pairing again. Peers cannot turn it on through a task request.
+
+Pasa requests the Codex `workspace-write` sandbox for this Worker with network access disabled for sandboxed commands. Prepare test dependencies in advance. Start a new session after changing write access. Temporary switches to other runtimes do not carry over the Codex write setting. PA, Shadow, other Workers and public web search keep their existing permissions.
+
+**Mesh checks each launch separately.** Even a Worker with write access can only use `readOnly` for an approved consultation. Writes require an authorized dispatch, an explicit `full` request by the receiving PA and a Worker and runtime that already permit writes. See [Mesh launch permissions](Mesh.md#permission-for-each-launch).
 
 ## Worker startup files
 

@@ -1,7 +1,7 @@
 import { t, locale, errorText } from "./i18n.js";
 import { channels as channel, channelDestinations, channelSummary } from "./channels.js";
 import { attachTurn, turnPanel } from "./club-debug.js";
-import { clubPath, localPath, localGroups } from "./club-model.js";
+import { clubPath, localPath, localGroups, workerRef } from "./club-model.js";
 
 const fmt = (at, date = false) => at == null ? t("未记录", "Not recorded") : new Date(at).toLocaleString(locale, {
   ...(date && { month: "2-digit", day: "2-digit" }), hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
@@ -95,7 +95,7 @@ export function activeJobsTable(ctx, jobs) {
       : e.phase === "started" && e.operation === "job.execute")?.occurredAt;
     const tools = events.filter(e => e.operation === "tool" && e.phase === "started").length;
     const ref = external ? { sessionId: j.sessionId, runtime: j.runtime } : { traceId: j.traceId, jobId: j.id };
-    const source = external ? j.runtime + t(" · 本机", " · Local") : (byWorker.get(j.workerId) || j.workerId || t("未记录", "Not recorded"))
+    const source = external ? j.runtime + t(" · 本机", " · Local") : (byWorker.get(j.workerId) || workerRef(j.workerId, ctx.data) || t("未记录", "Not recorded"))
       + (j.channel ? " · " + origin(j.channel) : "");
     const id = external ? el("code", "task-ref", j.sessionId.slice(0, 8))
       : ctx.link(j.workerId ? clubPath(j.workerId, j.id) : "tasks/" + encodeURIComponent(j.id), el("code", "task-ref", j.id));
@@ -236,7 +236,7 @@ function requestTimeline(ctx, group, steps, opened) {
       if (job?.retryOf && step.order === 4) head.append(hint(job.retryOf + " →"));
       head.append(link("tasks/" + encodeURIComponent(id), id));
     }
-    if (worker) head.append(hint(members.get(worker) || worker));
+    if (worker) head.append(hint(members.get(worker) || workerRef(worker, ctx.data)));
     if (status === "failed") head.append(badge(role === "worker" ? t("执行失败", "Run failed") : t("失败", "Failed"), "bad"));
     if (status === "pending") head.append(badge(t("处理中", "Processing"), "busy"));
     if (step.quiet) head.append(badge(t("静默 · 未通知", "Silent · No notification")));
@@ -246,7 +246,7 @@ function requestTimeline(ctx, group, steps, opened) {
     if (step.dispatch) for (const id of ids) {
       const job = jobs.get(id);
       if (!job?.goal) continue;
-      const owner = members.get(job.workerId) || job.workerId;
+      const owner = members.get(job.workerId) || workerRef(job.workerId, ctx.data);
       const goal = el("details", "step-goal", el("summary", "", t("派发内容 · ", "Assignment · ") + id + (owner ? " · " + owner : "")),
         el("p", "step-body", job.goal));
       goal.dataset.key = key + "-" + id;
@@ -440,7 +440,6 @@ const settingHints = {
   observation: t("Hook 与本机会话", "Hooks & local sessions"),
   plugins: t("已加载的插件", "Loaded plugins"),
   network: t("端口与访问范围", "Port & access"),
-  pack: t("规划中", "Planned"),
 };
 export const settingsHint = id => Object.hasOwn(settingHints, id) ? settingHints[id] : "";
 
@@ -450,11 +449,11 @@ export function renderSettingsNav(sub, { route, sections, symbols, el, link, ico
     const system = new Set(Object.keys(sections));
     const general = ["settings", "channels", "service"];
     const tasks = ["background", "recall", "goals", "observation"];
-    for (const id of [...general, ...tasks, "pack"]) system.delete(id);
+    for (const id of [...general, ...tasks]) system.delete(id);
     const groups = [
       [t("常用设置", "General"), general],
       [t("任务与记忆", "Tasks & memory"), tasks],
-      [t("系统", "System"), [...system, "pack"]],
+      [t("系统", "System"), [...system]],
     ];
     sub.setAttribute("role", "navigation");
     sub.setAttribute("aria-label", t("实例设置", "Instance settings"));
@@ -706,18 +705,6 @@ export function renderConfig(root, ctx) {
       [t("消息渠道", "Channels"), ctx.online ? channelSummary(data, active).text : t("状态未知", "Status unknown")], [t("模型账号", "Model accounts"), t("由本机运行时管理", "Managed by local runtimes")],
     ], t("默认与本机 Web 共用 PA 会话和记忆。添加私聊时可以选择独立上下文。模型登录和授权需在对应运行时中完成。", "Direct chats share the Web PA session and memory by default. You can isolate each chat when adding it. Sign in and authorize each model in its runtime."), "channels", t("查看账号绑定", "View linked accounts")],
   };
-  if (route === "pack") {
-    const node = (symbol, label, note) => div("pack-node", icon(symbol), div("", el("strong", "", label), hint(note)));
-    root.replaceChildren(div("page-title", el("h1", "", "Pack"), badge(t("规划中 · 未开放", "Planned · Unavailable"))),
-      div("console-card pack-intro", el("h2", "", t("跨实例协作网络", "Collaboration across instances")),
-        el("p", "", t("Pack 计划让一台 Pasa 委托另一台 Pasa 完成指定任务。能与 PA 对话，不代表可以调用其他节点的能力。", "Pack will let one Pasa delegate a specific task to another. Access to PA does not grant access to other nodes.")),
-        div("pack-flow", node("chat", t("发起节点", "Requesting node"), t("委托指定任务", "Delegate a task")), icon("arrow"),
-          node("team", t("接收节点", "Receiving node"), t("核验信任与授权范围", "Verify trust and scope")), icon("arrow"), node("worker", t("专业 Worker", "Specialist Worker"), t("在授权范围内执行", "Run within scope"))),
-        hint(t("以上为规划示意。会话和记忆不自动跨节点共享，结果沿原委托路径返回。", "Planned workflow. Sessions and memory stay on their own nodes. Results follow the original delegation path."))),
-      div("console-card", heading(ctx, t("节点关系与权限", "Node connections and permissions")), table(ctx, [t("节点", "Node"), t("关系", "Relationship"), t("权限", "Permissions"), t("连接状态", "Connection")], [],
-        t("本机未连接其他节点。当前版本不支持远程连接和跨节点授权。", "No nodes connected. Remote connections and cross-node authorization are unavailable in this version."))));
-    return;
-  }
   const [title, fields, note, target, action] = entries[route];
   root.replaceChildren(div("page-title", el("h1", "grow", title),
     route === "service" && data.service && ctx.button("secondary stop-action", ctx.stopService, icon("power"), t("停止 Pasa", "Stop Pasa"))));
@@ -777,9 +764,41 @@ export function paTimeline(data, traces, focus, history = false) {
     steps.push({ traceId: e.traceId, key: e.id, at: e.occurredAt ?? e.at, duration: e.durationMs,
       state: phase[e.phase ?? e.status], kind, label, text, ...extra });
   }
+  const mesh = new Map((data.paInputs || []).filter(m => m.kind === "mesh").map(m => [m.spanId, m]));
+  const meshRoots = new Set(), arrivals = new Set();
+  for (const e of traces) {
+    if (e.plugin !== "mesh" || e.operation !== "message" || !belongs(e.traceId)) continue;
+    meshRoots.add(e.spanId);
+    const input = mesh.get(e.spanId);
+    if (e.phase === "started") {
+      if (input?.mesh?.phase === "release") continue;
+      const type = input?.mesh?.type === "dispatch" ? t("外部委托", "Delegation") : t("外部咨询", "Consultation");
+      if (input?.mesh?.requestId) {
+        if (arrivals.has(input.mesh.requestId)) continue;
+        arrivals.add(input.mesh.requestId);
+      }
+      add(e, "user", "Mesh", input?.text || t("外部请求正文未保留", "External request not retained"), {
+        source: input ? type + " · " + input.name : undefined, state: null,
+      });
+    } else if (e.phase === "completed" && input?.mesh?.decision) {
+      const release = input.mesh.phase === "release";
+      const outcome = (release ? {
+        allow: t("PA 判断本次回复可以分享", "PA decided this reply can be shared"),
+        owner: t("PA 将回复交给主人审核", "PA referred this reply to the owner"),
+        reject: t("PA 拒绝分享本次回复", "PA declined to share this reply"),
+      } : {
+        allow: t("PA 按本机规则允许本次请求", "PA allowed this request under local rules"),
+        owner: t("PA 将本次请求交给主人审批", "PA referred this request to the owner"),
+        reject: t("PA 拒绝本次请求", "PA rejected this request"),
+      })[input.mesh.decision];
+      add(e, "manage", release ? t("外发判断", "Reply decision") : t("准入", "Admission"), outcome, { source: "Mesh · " + input.name });
+    } else if (e.phase === "completed" && input?.mesh?.reply) {
+      add(e, "pa", t("回复", "Reply"), input.mesh.reply, { source: "Mesh · " + input.name });
+    }
+  }
   const inputs = new Map(messages.filter(m => m.role === "user").map(m => [m.traceId, m]));
   for (const [id, root] of roots) {
-    if (!belongs(id) || root.actor !== "user") continue;
+    if (!belongs(id) || root.actor !== "user" || root.plugin === "mesh") continue;
     const input = inputs.get(id);
     add(input || root, "user", t("用户", "User"), input?.text || t("原消息未保留", "Original message not retained"), { source: channel[input?.channel], state: null });
   }
@@ -808,6 +827,19 @@ export function paTimeline(data, traces, focus, history = false) {
     const ref = { jobId: e.jobId };
     const start = starts.get(e.spanId) ?? e;
     switch (e.operation) {
+      case "approval":
+      case "delivery": {
+        const label = {
+          "mesh.pending": t("回复留在本机等待主人审核", "Reply held for owner review"),
+          "mesh.rejected": t("本次回复未获放行", "Reply withheld"),
+          "mesh.allow": t("按直接回复规则放行，对端可获取回复", "Direct replies enabled · reply available to peer"),
+          "mesh.pa": t("PA 已放行，对端可获取回复", "PA approved · reply available to peer"),
+          "mesh.owner": t("主人已核准这条回复", "Owner approved this exact reply"),
+          "mesh.shared": t("已核对公开依据，允许对端获取回复", "Published evidence verified · reply available to peer"),
+        }[e.plugin];
+        if (label) add(e, "manage", t("外发", "Release"), label, { source: "Mesh", state: null, release: e.plugin });
+        break;
+      }
       case "pa.start":
         add(e, "start", t("启动", "Startup"), e.phase === "failed" ? t("启动问候未完成", "Startup greeting incomplete") : t("后台启动 · 唤醒主 Agent", "Service started · Wake PA"),
           { at: roots.get(e.traceId).occurredAt, duration: null });
@@ -826,7 +858,11 @@ export function paTimeline(data, traces, focus, history = false) {
         break;
       }
       case "job.dispatch": {
-        const worker = data.members?.get(job?.workerId) || job?.workerId;
+        if (meshRoots.has(e.parentSpanId) && e.phase === "failed") {
+          add(e, "error", t("拦截", "Blocked"), mesh.get(e.spanId)?.mesh?.error || t("外部委托未通过校验", "External assignment refused"));
+          break;
+        }
+        const worker = data.members?.get(job?.workerId) || workerRef(job?.workerId, data);
         add(e, "dispatch", job?.retryOf ? t("改派", "Reassign") : t("派发", "Assign"), (worker ? worker + " · " : "") + (job?.goal || t("任务目标未记录", "Goal not recorded")), ref);
         break;
       }
@@ -834,7 +870,7 @@ export function paTimeline(data, traces, focus, history = false) {
         // These are PA inputs, not the Worker's or Shadow's internal spans.
         if (job) {
           const at = start.occurredAt;
-          add(e, "notice", t("回报", "Report"), (data.members?.get(job.workerId) || job.workerId || t("后台任务", "Background tasks")) + " · " +
+          add(e, "notice", t("回报", "Report"), (data.members?.get(job.workerId) || workerRef(job.workerId, data) || t("后台任务", "Background tasks")) + " · " +
             (job.status === "failed" ? t("执行出错，没有可用结果", "Run failed with no usable result") : job.output || t("未提供正文", "No text provided")),
             { ...ref, at, key: "input-" + start.id, state: null, duration: null });
           if (job.review) add(e, "advice", t("影子", "Shadow"), job.review.text,
@@ -854,7 +890,7 @@ export function paTimeline(data, traces, focus, history = false) {
             at: start.occurredAt, key: "opinion-" + start.id, state: null, duration: null, source: t("核实", "Verify"),
           });
         }
-        const why = verified ? t("核实后答复", "Reply after verification") : {
+        const why = meshRoots.has(e.parentSpanId) ? t("处理 Mesh 来信", "Handle Mesh request") : verified ? t("核实后答复", "Reply after verification") : {
           "job.report": t("整理任务回报", "Prepare task report"), "pa.start": t("生成启动问候", "Generate startup greeting"), "memory.daily": t("整理当日记忆", "Review daily memory"),
           schedule: t("处理定时消息", "Handling scheduled message"), "shadow.brief": t("判断影子提醒", "Assess Shadow alert"),
         }[parent?.operation] ?? (e.parentSpanId === roots.get(e.traceId).spanId ? t("回复用户", "Reply to user") : t("核实后答复", "Reply after verification"));
@@ -872,7 +908,9 @@ export function paTimeline(data, traces, focus, history = false) {
     }
   }
   const order = ["start", "memory", "user", "schedule", "notice", "advice", "model", "tool", "manage", "dispatch", "error", "pa"];
-  return steps.sort((a,b) => b.at - a.at || order.indexOf(b.kind) - order.indexOf(a.kind));
+  // The PA can finish a reply and the host can hold or release it in the same millisecond.
+  const rank = step => step.release ? order.length + Number(step.release !== "mesh.pending") : order.indexOf(step.kind);
+  return steps.sort((a,b) => b.at - a.at || rank(b) - rank(a));
 }
 
 // Keep the original text in the expander. Links and markup obscure the summary.

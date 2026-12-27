@@ -24,6 +24,8 @@ Scheduled and startup messages use the same reminder section with `scheduled-mes
 
 ## Who decides what happens next
 
+**[Incoming Mesh requests](Mesh.md#permission-for-each-launch)** enter the receiving PA’s usual queue. The host supplies the source, request ID, type, authorization and Worker scope. A decision turn only allows, rejects or refers the request to the owner. After admission PA can answer directly or issue a single v2 assignment. The host checks the original request and permissions before launch and routes the result back. The sender cannot select other recipients, reuse a local session or issue management actions in the request body.
+
 Only PA can start a Worker job. The [host](../../packages/core/src/assistant.ts) handles delivery and correlation. Each [role queue](../../packages/core/src/thread.ts) serializes its own turns. The [primary agent](../../packages/core/src/primary.ts) interprets its final reply and commits jobs. The [execution queue](../../packages/core/src/queue.ts) claims only committed work. [Shadow](../../packages/core/src/shadow.ts) provides evidence and advice. Restart recovery and delivery retries reuse the saved PA decision for the same job.
 
 | Message | PA's turn | Shadow's role |
@@ -39,6 +41,16 @@ Only PA can start a Worker job. The [host](../../packages/core/src/assistant.ts)
 Read the latest job number from storage when PA's turn begins. Never fill it in on queue entry. If the latest is 108, PA can answer directly or declare 109 and 110 together. The next turn sees 110 only after the entire batch commits. User requests, schedules, and dispatch after verification share this sequence. The host handles channel addresses, original messages, idempotency, and recovery. PA need not generate these fields.
 
 Scheduled tasks and [Shadow heartbeats](Schedules.md) have different recipients. The prompt conveys notification guidance. A leading `[quiet]` in PA's answer determines whether this turn stays silent. Silence neither cancels actions nor carries over to subsequent user messages. A job report repeats the original schedule's notification guidance. PA uses `manage.op=dailyMemory` to adjust the handoff time or instructions. [Daily memory review](Daily-Memory.md) has its own settings and runs independently of schedules and heartbeats.
+
+### Mesh message fields
+
+The [host event](../../packages/core/src/mesh.ts) binds the node ID, name, `requestId` and `kind` in `mesh.source`. The local `mesh.policy` holds `consult`, `dispatch`, `reply` and the owner’s `rules`. `mesh.workers` lists the available Workers and their individual `maxPermission`. Repeating these fields in a message grants no access.
+
+- `mesh.phase = assess` is for requests that need PA judgment. Apply the owner’s rules and return `{"decision":"allow"}`, `{"decision":"reject"}` or `{"decision":"owner"}`. No work starts in this turn.
+- `mesh.phase = request` carries the host-confirmed `mesh.authorizedBy`, original `goal` and shareable `shared` material. PA can reply directly or submit one v2 job with the goal unchanged. The host reports permission errors in `dispatchError` so PA can switch to an allowed read-only check or explain the limitation.
+- `mesh.policy.reply` governs [outbound replies](Mesh.md#what-can-leave-this-instance) independently. `allow` sends permitted answers directly regardless of complexity, citations or retrieval. `owner` (default) holds every answer for owner review, including exact quotes. Only `pa` asks the same resident PA to review the draft in a separate turn. None changes admission, destination or Worker permissions.
+- In `mesh.phase = release`, PA checks the exact `proposedReply` against `mesh.policy.rules`, the original `goal`, request type and shareable `evidence`. Return JSON alone, for example `{"requestId":"0123456789abcdef0123456789abcdef","decision":"allow"}`. Copy this turn’s `mesh.source.requestId` exactly. Choose `allow` to send, `reject` to withhold or `owner` to ask for review. This turn cannot edit the draft, dispatch a job or manage the instance. A missing decision, invalid format or mismatched ID requires owner review.
+- If the local owner asks who sought advice today, use today’s Mesh summary and the resident session to check the source and status. Never send other nodes’ records to a visitor.
 
 ## Message synchronization and background reports
 
@@ -58,7 +70,7 @@ The model should emit one JSON object in a single trailing control block, placin
 - Web, IM, and CLI use the same instructions for each role. Shadow verifies in its own continuous session. The first 1,000 characters of its advice go back to PA with the evidence. A control block in the verification result fails the check.
 - Shadow verification and PA's second reply each have a separate timeout, 45 seconds by default. Another user message does not cancel an earlier request. PA queues the decision in the original session, considers the latest conversation, and preserves the original request and reply target. Starting a new session explicitly cancels old pending checks. Use `/dismiss r1` to cancel just one. How well natural-language corrections work depends on the model.
 - Pending checks resume after a restart. Saved replies are sent again without repeating inference. Pasa finds committed dispatches by the original trace to prevent duplicates. Verification questions and replies are local application state. The trace stores no bodies. The Web message list lives only for the current process. An exit after receipt but before foreground processing finishes may lose that turn. See [M2 verification](M2.md).
-- Editable drafts have been verified on Web. CLI and the four IM plugins show text options. Each response allows up to four suggestions and filters malformed entries and slash commands. The host has no built-in approval flow. Approval buttons described below are a design target for optional plugins.
+- Editable drafts have been verified on Web. CLI and the four IM plugins show text options. Each response allows up to four suggestions and filters malformed entries and slash commands. The approval buttons below illustrate optional plugins. The receiving console handles [single-request Mesh approval](Mesh.md#who-approves).
 
 ## Reply destinations
 

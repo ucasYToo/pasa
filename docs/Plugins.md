@@ -91,6 +91,34 @@ node --test test/plugin-example.test.mjs test/kernel.test.mjs test/runtime.test.
 
 业务扩展应沿用对应服务。接入审批策略时可以提供 [JobExecutor](../packages/types/src/state.ts)，在 `execute` 中执行策略并在同一个 Kernel 替换原执行器。只有 PA 能发起新的 Worker 任务。事件监听器不能绕过 PA 直接写任务表。
 
+## Mesh 准入、启动与外发检查
+
+自定义宿主可在创建 [Mesh 插件](../packages/pack/src/index.ts)时传入 `policy`。例如，一个仅提供专家咨询的节点希望拒绝所有任务委托，并且只允许专业成员做只读核实。
+
+```ts
+import { packPlugin, type AccessPolicy } from "@pasa/pack";
+
+const policy: AccessPolicy = {
+  admit: request => request.source.kind === "consult",
+  launch: plan => plan.permission === "readOnly",
+  outbound: message => !message.text.includes("TEAM-ONLY"),
+};
+
+const mesh = packPlugin({ directory: "./mesh-state", policy });
+```
+
+三个回调均可选，同步返回布尔值。`admit(request: MeshRequest)` 检查接收方核实的请求来源和类型。首次接收、通过审批以及中断后重新提交时都会核验。`launch(plan: JobSubmission, request: MeshRequest)` 在每次实际启动前核对 PA 的任务计划和原始请求。让检查可重复，避免在其中计费或发通知。
+
+`outbound(message)` 可进一步限制本机提交的任务或返回的回复。只读参数含 `kind`（`goal` 或 `reply`）、`capability`、`nodeId`、`grantId`、`requestId`、`traceId` 和 `text`。主机在提交、重新提交、回送和重放前核对。异常或非 `true` 均阻止外发。不要记录正文。内置的凭据和禁外发标记检查始终生效。
+
+只有返回 `true` 才能继续原有流程。上述检查只能收紧[现有权限](Mesh.md#每次启动的权限)，不能代替主人审批、恢复已撤销的授权或开启成员写入。按宿主验证的 `source.nodeId` 和 `source.kind` 判断，勿从对方名称或正文推断身份。`request.policy.reply` 是接收方的[回复外发设置](Mesh.md#哪些内容能发给对方)。`allow` 只允许直接回送获准分享的答复，不能据此放宽准入或执行检查。CLI 暂不支持动态加载此类插件。
+
+### 实现只读专业成员
+
+[Worker 执行器](../packages/executor-workers/src/mesh.ts)每轮只解析最终助手回复里的一个 JSON 请求。用户正文、文件内容和流式片段都不会触发工具。例如成员可先返回 `{"meshTool":"search","query":"试用期"}`，下一轮返回 `{"meshTool":"read","path":"mesh/school.md","line":1}`。路径只在宿主枚举的虚拟目录中匹配，不能直接拼成系统路径。
+
+运行时须支持不带原生工具、项目上下文的全新会话。无法满足条件时拒绝执行。宿主在运行时绑定 `checkMeshRead()` 核对有效授权，用 `onMeshRead(path,text,firstLine)` 记录实际读取的已发布完整行。仅可信执行器在读取获准内容后才能调用该回调。把搜索结果、模型输出或私有文件标成已发布会破坏外发边界。证据不跨请求复用。详见[外发审核](Mesh.md#哪些内容能发给对方)。
+
 ## 为新运行时声明工作区格式
 
 在运行时插件中定义一次布局，作为 `withRuntimeModels(plugin, models, workspace)` 的第三个参数，并在 `ctx.provide(runtimeProviderKey, …)` 返回的服务上暴露同一个 `workspace`。前者可在不启动模型时查询，后者允许正在使用的插件覆盖自身默认值。

@@ -3,8 +3,9 @@ import { definePlugin, withRuntimeModels, RuntimeBusyError, runtimeProviderKey, 
 import { AppServer, ignoreDisconnectOnShutdown } from "./app-server.js";
 import { codexModels, codexSelection } from "./models.js";
 import { CodexSession } from "./session.js";
+import { disabledFeatures } from "./web-worker.js";
 
-export { codexWebWorkerPlugin } from "./web-worker.js";
+export { codexWebWorkerPlugin, codexTextPlugin } from "./web-worker.js";
 
 type Role = NonNullable<RuntimeSessionOptions["residentRole"]>;
 
@@ -38,7 +39,7 @@ export const codexRuntimePlugin = withRuntimeModels(definePlugin({
   async setup(context, { command, cwd, defaults }) {
     const server = new AppServer(command, cwd);
     context.onDispose(() => server.close());
-    await server.initialize();
+    await server.initialize(true);
     const sessions = new Map<string, CodexSession>();
     // Core closes its handle after each turn. The underlying PA and Shadow
     // threads stay subscribed until a reset, a prompt change or shutdown.
@@ -68,17 +69,24 @@ export const codexRuntimePlugin = withRuntimeModels(definePlugin({
 
     async function connect(threadId: string | undefined, options: RuntimeSessionOptions, role?: Role) {
       const direct = options.tools === "none";
+      const writable = options.workspaceWrite === true;
+      const directory = options.cwd ?? cwd;
+      // isolatedDynamicTools requires a *fresh ephemeral* thread. Residents
+      // instead use per-thread config on start, resume and writer-conflict fork.
+      const noTools = direct && {
+        mcp_servers: await server.disableMcp(directory), web_search: "disabled", project_doc_max_bytes: 0,
+        features: Object.fromEntries([...disabledFeatures, "goals", "sleep_tool", "request_permissions_tool",
+          "skill_mcp_dependency_install"].map(key => [key, false])),
+      };
       const params = {
-        cwd: options.cwd ?? cwd, sandbox: "read-only", approvalPolicy: "never", developerInstructions: options.instructions,
+        cwd: directory, sandbox: writable ? "workspace-write" : "read-only",
+        approvalPolicy: "never", developerInstructions: options.instructions,
         ...(options.ephemeral && { ephemeral: true }),
-        ...((direct || options.ephemeral) && { config: {
-          ...(direct && { web_search: "disabled" }),
-          ...(options.ephemeral && { project_doc_max_bytes: 0 }),
-          features: {
-            ...(direct && { shell_tool: false, multi_agent: false }),
-            ...(options.ephemeral && { memories: false }),
-          },
-        } }),
+        // Do not inherit extra writable roots or network access from a global Codex profile.
+        ...(writable && { config: { sandbox_workspace_write: { writable_roots: [], network_access: false } } }),
+        ...(options.ephemeral && { config: { project_doc_max_bytes: 0, features: { memories: false } } }),
+        ...(noTools && { runtimeWorkspaceRoots: [], config: noTools,
+          ...(!threadId && { environments: [], selectedCapabilityRoots: [], useSearchMcp: false }) }),
       };
       let result;
       let forked = false;
@@ -100,6 +108,18 @@ export const codexRuntimePlugin = withRuntimeModels(definePlugin({
       }
       const { thread } = result;
       if (!thread?.id || typeof thread.id !== "string") throw new Error("Invalid Codex thread ID");
+      if (direct && (result.sandbox?.type !== "readOnly" || result.sandbox.networkAccess !== false ||
+          result.approvalPolicy !== "never" || result.cwd !== directory || result.runtimeWorkspaceRoots?.length)) {
+        await server.request("thread/unsubscribe", { threadId: thread.id }).catch(ignoreDisconnectOnShutdown);
+        throw new Error("Codex did not confirm the requested read-only session");
+      }
+      if (writable && (result.sandbox?.type !== "workspaceWrite" || result.sandbox.networkAccess !== false
+          || result.approvalPolicy !== "never" || result.cwd !== params.cwd
+          || result.sandbox.writableRoots?.some(path => path !== params.cwd)
+          || result.runtimeWorkspaceRoots?.some(path => path !== params.cwd))) {
+        await server.request("thread/unsubscribe", { threadId: thread.id }).catch(ignoreDisconnectOnShutdown);
+        throw new Error("Codex did not confirm the requested Worker workspace");
+      }
       if (options.ephemeral && thread.ephemeral !== true) {
         await server.request("thread/unsubscribe", { threadId: thread.id }).catch(ignoreDisconnectOnShutdown);
         throw new Error("Codex did not confirm an ephemeral thread");
@@ -117,6 +137,9 @@ export const codexRuntimePlugin = withRuntimeModels(definePlugin({
 
     async function open(threadId?: string, options: RuntimeSessionOptions = {}): Promise<RuntimeSession> {
       if (threadId === "") throw new Error("Missing Codex thread ID");
+      if (options.workspaceWrite && (options.residentRole || options.keepAlive || options.ephemeral || options.tools)) {
+        throw new TypeError("Workspace writes require a regular Codex Worker session");
+      }
       if (options.ephemeral && (threadId !== undefined || options.keepAlive)) throw new TypeError("Expected a fresh ephemeral session");
       const role = options.keepAlive && options.tools === "none" ? options.residentRole : undefined;
       const directory = options.cwd ?? cwd;
@@ -138,7 +161,8 @@ export const codexRuntimePlugin = withRuntimeModels(definePlugin({
           if (role) residents.set(role, { id, cwd: directory, instructions: options.instructions });
         }
         const selection = runtimeSelection(options, defaults);
-        const session = new CodexSession(id, server, () => { sessions.delete(id); }, false, undefined, selection, !!role, options.ephemeral);
+        const session = new CodexSession(id, server, () => { sessions.delete(id); }, options.tools === "none" ? "direct" : false,
+          undefined, selection, !!role, options.ephemeral);
         sessions.set(id, session);
         return session;
       } finally {

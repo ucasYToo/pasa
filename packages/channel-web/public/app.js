@@ -1,4 +1,5 @@
 import { t as tr, locale, initializeLanguage, errorText } from "./i18n.js";
+import { mountMesh, hasMeshDraft, meshBadge } from "./pack.js";
 import { requestId } from "./browser-id.js";
 import { channels, channelEditor, channelSummary } from "./channels.js";
 import { attachTurn, renderDebugSetting } from "./club-debug.js";
@@ -14,7 +15,7 @@ import { renderTasks, renderChat, outcomes, jobProgress, hasPanelDrafts } from "
 import { dailyMemoryEditor, dailyMemoryPatch, fileWorkspace, memoryReviewPanel, hasMemoryDrafts } from "./memory.js";
 
 // Drafts stay in this tab, including drafts in panes that are no longer mounted.
-const hasDrafts = () => !!chatDraft || hasPanelDrafts() || hasClubDrafts() || hasMemoryDrafts() || Object.keys(sections).some(dirty);
+const hasDrafts = () => !!chatDraft || hasPanelDrafts() || hasClubDrafts() || hasMemoryDrafts() || hasMeshDraft() || Object.keys(sections).some(dirty);
 function guardDrafts(event) {
   if (hasDrafts()) {
     event.preventDefault();
@@ -46,6 +47,7 @@ const actions = {
 
 let data = { jobs: [], activities: [], checks: [], messages: [], goals: [], findings: [], memory: [], plugins: [] };
 let page = "";
+let unmountMesh;
 let cursor = 0;
 const traces = [];
 const byEvent = new Map();
@@ -113,16 +115,16 @@ const groups = {
   settings: {
     settings: tr("工作区与运行时", "Workspace & runtime"), goals: tr("关注与研究", "Watches & research"),
     background: tr("后台任务", "Background tasks"), recall: tr("记忆整理", "Memory review"), channels: tr("消息渠道", "Channels"), observation: tr("本地观察", "Local observation"),
-    network: tr("网络", "Network"), pack: tr("Pack 协作", "Pack collaboration"), plugins: tr("运行时与插件", "Runtimes & plugins"), service: tr("服务与账号", "Service & accounts"),
+    network: tr("网络", "Network"), plugins: tr("运行时与插件", "Runtimes & plugins"), service: tr("服务与账号", "Service & accounts"),
   },
 };
 const symbols = {
   sessions: "chat", "shadow-session": "shadow", heartbeat: "clock", traces: "traces",
   memory: "file", notes: "shadow", preferences: "stellar", maintenance: "refresh",
   settings: "runtime", prompts: "file", channels: "channels", shadow: "shadow", goals: "goals",
-  background: "tasks", recall: "memory", observation: "local", network: "tree", pack: "box", plugins: "plugins", service: "info",
+  background: "tasks", recall: "memory", observation: "local", network: "tree", mesh: "mesh", plugins: "plugins", service: "info",
 };
-const pages = { overview: tr("概览", "Overview"), tasks: tr("任务中心", "Tasks"), chat: tr("主对话", "PA chat"), workers: "Pasa Club", roster: tr("团队管理", "Manage team"),
+const pages = { mesh: "Mesh", overview: tr("概览", "Overview"), tasks: tr("任务中心", "Tasks"), chat: tr("主对话", "PA chat"), workers: "Pasa Club", roster: tr("团队管理", "Manage team"),
   sessions: tr("主会话轨迹", "PA trace"), "shadow-session": tr("影子轨迹", "Shadow trace"), heartbeat: tr("心跳任务", "Heartbeats"), traces: tr("轨迹检索", "Trace search"),
   memory: tr("主助手记忆", "PA memory"), notes: tr("影子笔记", "Shadow notes"), prompts: tr("启动 Prompt", "Startup prompt"), shadow: tr("影子策略", "Shadow policy"),
   "club-search": tr("搜索 Club", "Search Club"), preferences: tr("快捷偏好", "Quick preferences"), ...groups.settings };
@@ -139,8 +141,9 @@ let lastRefresh = null;
 function navigate() {
   if (stopping) return;
   for (const dialog of document.querySelectorAll(".studio-dialog[open]")) dialog.close();
+  if (location.hash === "#pack") history.replaceState(null, "", "#mesh");
   if (location.hash === "#heartbeat") history.replaceState(null, "", "#tasks/heartbeat");
-  const hash = location.hash.slice(1);
+  const hash = /^#mesh\/[a-f0-9]{32}$/.test(location.hash) ? "mesh" : location.hash.slice(1);
   club = clubTarget(hash);
   function routeId(prefix) {
     if (hash.startsWith(prefix)) {
@@ -157,6 +160,10 @@ function navigate() {
     : taskId ? "tasks" : workerId ? "roster" : Object.hasOwn(pages, hash) ? hash : "overview";
   const parent = !club && Object.keys(groups).find(k => Object.hasOwn(groups[k], route));
   page = club ? "workers" : document.querySelector('[data-page="' + route + '"]') ? route : parent;
+  if (page !== "mesh" && unmountMesh) {
+    unmountMesh();
+    unmountMesh = undefined;
+  }
   document.title = club ? "Pasa Club" : "Pasa · " + pages[route];
   for (const section of $$("[data-page]")) section.hidden = section.dataset.page !== page;
   for (const item of $$(".topnav a")) {
@@ -236,7 +243,7 @@ function drawPage() {
       else renderConfig($("#other-settings"), ctx);
       break;
     }
-    case "pack": renderConfig(root, ctx); break;
+    case "mesh": unmountMesh ??= mountMesh(root, ctx, signedOut); break;
   }
 }
 function renderPane(name, pane, ctx) {
@@ -749,6 +756,7 @@ async function refresh() {
     const active = activityItems().filter(a => a.status === "running" || a.status === "queued").length;
     $("#active-count").textContent = active;
     $("#active-count").hidden = !active;
+    meshBadge($("#mesh-count"), data.meshPending);
     for (const message of data.messages) {
       if (message.role === "pa" && message.kind === "system" && message.status === "failed") {
         message.text = errorText(message.text);

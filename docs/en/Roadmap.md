@@ -2,7 +2,7 @@
 
 [简体中文](../Roadmap.md) · **English**
 
-The [product principles](Product-Principles.md) set the priorities. First, make the full path from request to result reliable and recoverable locally and over IM. Use real scenarios to improve Shadow, self-management, response time, and runtime support. Open Pack collaboration only after verification. Users own their settings. PA handles reversible everyday management, and the console lets users inspect and intervene.
+The [product principles](Product-Principles.md) set the priorities. First, make the full path from request to result reliable and recoverable locally and over IM. Use real scenarios to improve Shadow, self-management, response time, and runtime support. Verify each Mesh capability before expanding access. Users own their settings. PA handles reversible everyday management, and the console lets users inspect and intervene.
 
 ## Available today
 
@@ -11,8 +11,9 @@ The [product principles](Product-Principles.md) set the priorities. First, make 
 | M0 · Plugin foundation | Shared plugin contract, dependency and version checks, service discovery, lifecycle rollback, typed events, and interchangeable runtimes | [Write a plugin](../../README.md#write-a-plugin) |
 | M1 · PA and delegation | Reply and dispatch in one turn, idempotent queuing, background delivery, restart recovery, memory, and causal traces | [Interaction protocol](PA-Interaction.md) |
 | M2 · Local management console | Local Web console, concurrent IM direct chats and Web, specialist Workers, role startup instructions, one-time onboarding, management in chat, scheduled PA messages, Shadow heartbeats, verification and monitoring, Worker session continuation, versioned memory and daily handoff, local observation, and trace replay | [Verification and limits](M2.md) |
+| M3 · Mesh | Ask another node a question or delegate to a selected Worker. Set consultation, delegation and outbound replies independently. Connect directly or via a self-hosted hub. | [Try three nodes](Mesh.md#try-three-nodes-on-one-computer) |
 
-One instance supports multiple IM direct chats, shared or per-connection context, multiple recipients selected by PA, and multiple Workers. The Web console listens only on the local loopback address. No IM or cross-node connection is enabled by default. Next, test WeChat QR login, platform limits on proactive messages, and asynchronous delivery with real accounts.
+One instance supports multiple IM direct chats, shared or per-connection context, multiple recipients selected by PA, and multiple Workers. The Web console listens on loopback by default. No IM or cross-node connection is enabled by default. Next, test WeChat QR login, platform limits on proactive messages, and asynchronous delivery with real accounts.
 
 [npm updates](Updates.md) have been tested with a local test source. By default, Pasa checks for updates and asks Shadow to assess them. Manual checks and authorized automatic installation are also supported. Installation retains the previous version. The new version takes effect on restart.
 
@@ -33,13 +34,13 @@ Channel adapters should reuse conversation restrictions enforced by the platform
 2. Test isolation across model input, runtime resume, memory history, job queries and cancellation, Shadow, artifacts, and traces. Data must stay within its scope. A plugin that cannot guarantee isolation must never silently switch to shared context.
 3. All combinations should support the same specialist Workers. Configure skills, tools, working directories, concurrency, and budgets according to execution needs. Add identity directories, roles, approvals, and auditing through optional plugins.
 
-## Pack collaboration network (optional, planned)
+## M3 · Mesh
 
-Users could ask directly through IM or have their usual PA delegate to another Pasa through Pack. The receiving instance would select a Worker using the same task service and local execution policies. Chat access confers no cross-node privileges.
+[Mesh](Mesh.md) is an optional console tab. A node may be online without granting access. Choose [consultation and dispatch separately](Mesh.md#three-independent-settings) in each direction. The receiving owner can deny requests, allow them, let the receiving PA apply local rules, or approve a specific request in Mesh. Outbound replies have a separate choice of direct release, PA judgment or owner review (default). The resident PA answers or selects an [authorized Worker](Mesh.md#delegate-to-specific-workers). Consultation allows at most a read-only check. Delegation also depends on the designated Worker, approval for the request and the runtime’s actual permissions.
 
-1. Untrusted nodes cannot discover private catalogs or dispatch work. The Pack plugin verifies nodes, delegations, and target capabilities. It enforces resource limits, quota, expiry, and revocation. Node permissions do not propagate automatically through relationships.
-2. For direct and cross-node requests, use the source, job ID, and trace to connect execution, failure, recovery, and delivery. Cross-node retries must never enqueue duplicate jobs. Return results only within the agreed scope and route.
-3. Use two isolated test instances to verify successful delegation, expiry, revocation, out-of-scope requests, retries after disconnects, and result deduplication. Never send unauthorized personal context or internal credentials outside the originating instance. Keep network access closed until verification passes.
+A pairing lasts until revoked unless the receiver [limits duration or request count](Mesh.md#ongoing-and-temporary-access). Connect directly or use a [self-hosted hub](Mesh.md#self-hosted-hub) for discovery and encrypted relay. Joining a hub grants no access to another node’s capabilities. The two nodes assign their own job IDs and correlate the request with a common trace ID.
+
+[Verification scope](Mesh.md#verification) distinguishes local transport and model checks from cross-device deployment. Next, verify Tailscale between physical computers and a remote hub. Cross-device activity summaries and continuing a Worker session from another node would require separate sharing controls. They remain proposals.
 
 ## Evolving the interfaces
 

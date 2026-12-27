@@ -8,7 +8,7 @@ import { replyText } from "./panels.js";
 import {
   clubMembers, clubPath, clubTarget, panePath, sessionDraft, sessionPage, pageSize, clubPlan, clubCommand, clubDirectory,
   clubSubmission, clubRequest, readKey, isUnread, displayId, localGroups, localMatches, localTitle, localPath,
-  normalizedJobId, workerMatches,
+  normalizedJobId, workerMatches, isPack, meshPreview,
 } from "./club-model.js";
 import { openPicker } from "./directory-picker.js";
 
@@ -33,6 +33,27 @@ export function clubBadge(data) {
 const when = at => !at ? "" : new Date(at).toDateString() === new Date().toDateString()
   ? new Date(at).toTimeString().slice(0, 5) : new Date(at).toLocaleDateString(locale, { month: "numeric", day: "numeric" });
 const preview = value => value?.replace(/\s+/g, " ").slice(0, 110);
+const accessLabels = {
+  allow: tr("直接允许", "Allowed"), owner: tr("主人审批", "Owner approval"),
+  pa: tr("PA 判断", "PA decides"), deny: tr("未授权", "No access"),
+};
+const replyLabels = {
+  allow: tr("直接回复", "Direct replies"), owner: tr("回复需审核", "Owner reviews replies"),
+  pa: tr("PA 判断外发", "PA reviews replies"),
+};
+const nodeState = {
+  online: tr("在线", "Online"), offline: tr("离线", "Offline"),
+  disabled: tr("已停用", "Disabled"), unknown: tr("状态未知", "Unknown"),
+};
+function peerView(worker, online) {
+  const peer = worker.mesh;
+  const status = !online ? nodeState.offline : peer ? nodeState[peer.status] || nodeState.unknown : tr("历史记录", "History");
+  if (!peer) return { status, type: tr("跨节点委托", "Mesh delegation") };
+  const type = peer.capability === "worker" ? tr("委托", "Delegate") : peer.capability === "draft" ? tr("撰写文件", "Text file") : tr("咨询", "Consult");
+  const permission = peer.expired ? tr("已过期", "Expired") : accessLabels[peer.access] || accessLabels.deny;
+  const scope = peer.access !== "deny" && !peer.expired && (peer.write ? tr("可写工作区", "Workspace write") : tr("只读", "Read-only"));
+  return { status, type, permission, scope, reply: replyLabels[peer.reply] };
+}
 const drawIfChanged = (root, next) => {
   if (!root.firstChild?.isEqualNode(next)) root.replaceChildren(next);
 };
@@ -49,6 +70,7 @@ function mount(root, initial) {
     return b;
   };
   function manage(member) {
+    if (member.runtime === "pack") return ctx.navigate("mesh");
     location.hash = clubPath(member.id, selected?.worker.id === member.id ? session?.key || "new" : undefined, "settings");
   }
   const path = view => panePath(ctx.club.role, view, local?.id ?? selected?.worker.id,
@@ -148,7 +170,7 @@ function mount(root, initial) {
     if (open && (matched.length || newRow)) {
       const children = div("club-branches");
       const cut = limits.get(id) || pageSize;
-      if (newRow) children.append(div("club-branch here", icon("chat"), tr("新会话", "New session")));
+      if (newRow) children.append(div("club-branch here", icon("chat"), isPack(id) ? tr("新请求", "New request") : tr("新会话", "New session")));
       for (const t of sessionPage(matched, cut, active)) {
         const row = branch(t);
         row.className = "club-branch";
@@ -172,20 +194,21 @@ function mount(root, initial) {
     const q = find.value.toLowerCase().trim();
     const exact = normalizedJobId(q);
     const returning = frame.classList.contains("compact-home") && lastThread;
-    workerCount.textContent = members.filter(m => !m.retired).length;
+    workerCount.textContent = members.filter(m => !m.retired && m.worker.runtime !== "pack").length;
     activeOnly.setAttribute("aria-pressed", String(filter === "active"));
     unreadOnly.setAttribute("aria-pressed", String(filter === "unread"));
     activeOnly.lastElementChild.textContent = members.reduce((n, m) => n + m.sessions.filter(t => t.active).length, 0);
     unreadOnly.lastElementChild.textContent = members.reduce((n, m) => n + m.unread, 0);
     const pinned = div("club-pinned");
     for (const item of pinnedMembers(ctx)) {
+      const recent = (item.role === "pa" && meshPreview(ctx.data.meshInbox, item.at)) || item;
       const face = link(panePath(item.role, "settings"), portrait(item));
       face.className = "club-face";
       face.setAttribute("aria-label", tr("设置 ", "Configure ") + item.name);
       const body = link(panePath(item.role, "chat"),
         div("club-name", el("strong", "excerpt", item.name), item.running && ctx.online && dots(1),
           div("grow"), item.queued > 0 && hint(item.queued + tr(" 条排队", " queued"))),
-        runtimeTag(item.runtime, item.at), div("club-last", el("span", "excerpt grow", preview(item.preview))));
+        runtimeTag(item.runtime, recent.at), div("club-last", el("span", "excerpt grow", preview(recent.preview))));
       body.className = "club-person";
       const active = !returning && ctx.club.role === item.role;
       if (active) body.setAttribute("aria-current", "page");
@@ -193,9 +216,13 @@ function mount(root, initial) {
     }
     drawIfChanged(pins, pinned);
     const block = div("club-groups");
+    const nodes = new Map();
     for (const member of members) {
       const { worker: w, sessions, unread, running, queued, index, retired } = member;
-      const runtime = retired ? tr("历史成员", "Former Worker") : w.runtime === "inherit" ? ctx.runtimeLabel : ctx.runtimes[w.runtime] || w.runtime;
+      const pack = w.runtime === "pack";
+      const remote = pack && peerView(w, ctx.online);
+      const runtime = pack ? [remote.type, remote.permission].filter(Boolean).join(" · ")
+        : retired ? tr("历史成员", "Former Worker") : w.runtime === "inherit" ? ctx.runtimeLabel : ctx.runtimes[w.runtime] || w.runtime;
       const matched = workerMatches(member, runtime, q, filter);
       if (!matched) continue;
       const active = returning && returning.id === w.id ? sessions.find(t => t.key === returning.key) :
@@ -203,11 +230,11 @@ function mount(root, initial) {
       const current = w.id === selected?.worker.id || !!active;
       const recent = matched[0];
       const avatar = button("club-face", () => manage(w), portrait(w, index));
-      avatar.title = retired ? tr("历史成员", "Former Worker") : tr("设置 ", "Configure ") + w.name;
+      avatar.title = pack ? "Mesh" : retired ? tr("历史成员", "Former Worker") : tr("设置 ", "Configure ") + w.name;
       avatar.setAttribute("aria-label", avatar.title);
-      avatar.disabled = retired;
-      const title = div("club-name", el("strong", "excerpt", w.name), dots(ctx.online ? running : 0), div("grow"), count(unread));
-      const note = !ctx.online ? tr("离线", "Offline") : queued ? queued + tr(" 项排队", " queued") : retired ? tr("已移除", "Removed") : "";
+      avatar.disabled = retired && !pack;
+      const title = div("club-name", el("strong", "excerpt", w.mesh?.title || w.name), dots(ctx.online ? running : 0), div("grow"), count(unread));
+      const note = !ctx.online ? tr("离线", "Offline") : queued ? queued + tr(" 项排队", " queued") : retired ? pack ? tr("仅查看", "View only") : tr("已移除", "Removed") : "";
       const line = div("club-last", el("span", "excerpt grow", preview(recent?.preview || w.instructions || tr("还没有会话", "No sessions yet"))), note && hint(note));
       const group = directoryGroup({
         id: w.id, current, matched, active, avatar, title, engine: runtimeTag(runtime, recent?.at), line,
@@ -225,7 +252,20 @@ function mount(root, initial) {
         },
       });
       group.dataset.member = w.id;
-      block.append(group);
+      if (!pack) { block.append(group); continue; }
+      const id = w.mesh?.nodeId || "archive";
+      if (!nodes.has(id)) {
+        const title = el("strong", "excerpt grow", w.mesh?.name || tr("其他连接", "Other connections"));
+        const marker = el("i", "club-presence" + (ctx.online && w.mesh?.status === "online" ? " online" : ""));
+        nodes.set(id, div("club-peer", div("club-peer-label", marker, title, hint(remote.status))));
+      }
+      nodes.get(id).append(group);
+    }
+    if (nodes.size) {
+      const settings = link("mesh", icon("mesh"), "Mesh");
+      settings.title = tr("连接管理", "Connections");
+      settings.className = "club-all";
+      block.append(div("club-mesh", div("club-directory-label", tr("远程成员", "Remote workers"), div("grow"), settings), ...nodes.values()));
     }
     if (!filter && !exact) {
       const settings = link("observation", icon("tune"), tr("观察设置", "Observation"));
@@ -286,21 +326,27 @@ function mount(root, initial) {
     } else {
       const person = selected?.worker || lead;
       const { retired, running, queued } = selected || lead;
-      const face = link(path("settings"), portrait(person, selected?.index));
+      const pack = person.runtime === "pack";
+      const face = link(pack ? "mesh" : path("settings"), portrait(person, selected?.index));
       face.className = "club-face";
-      face.setAttribute("aria-label", tr("设置 ", "Configure ") + person.name);
-      if (retired) face.removeAttribute("href");
-      const state = retired ? tr("历史成员", "Former Worker") : !ctx.online ? tr("已断开", "Disconnected") : running ? (selected ? running + tr(" 项运行中", " running") : tr("运行中", "Running")) : lead?.state || tr("空闲", "Idle");
+      face.setAttribute("aria-label", pack ? "Mesh" : tr("设置 ", "Configure ") + person.name);
+      if (retired && !pack) face.removeAttribute("href");
+      const remote = pack && peerView(person, ctx.online);
+      const state = pack ? [remote.type, remote.status, retired && tr("仅查看", "View only")].filter(Boolean).join(" · ") : retired ? tr("历史成员", "Former Worker") : !ctx.online ? tr("已断开", "Disconnected") : running ? (selected ? running + tr(" 项运行中", " running") : tr("运行中", "Running")) : lead?.state || tr("空闲", "Idle");
       const detail = [state, queued && queued + tr(" 项排队", " queued"), selected ? selected.sessions.length + tr(" 个会话", " sessions") : lead.runtime];
       line.append(face, div("club-identity", div("club-name", el("strong", "excerpt", person.name),
         dots(ctx.online ? Number(running) : 0)), hint(detail.filter(Boolean).join(" · "))), div("grow"));
       if (selected) {
-        const addSession = button("club-create", () => { go(person.id, "new"); input.focus(); }, icon("add"), tr("新会话", "New session"));
+        const addSession = button("club-create", () => { go(person.id, "new"); input.focus(); }, icon("add"), pack ? tr("新请求", "New request") : tr("新会话", "New session"));
         addSession.disabled = retired;
         const allJobs = link("tasks/worker/" + encodeURIComponent(person.id), icon("tasks"));
         allJobs.title = tr("查看成员的全部任务", "View all tasks for this Worker");
         allJobs.setAttribute("aria-label", allJobs.title);
-        line.append(allJobs, addSession);
+        if (pack && retired) {
+          const settings = link("mesh", icon("mesh"));
+          settings.setAttribute("aria-label", "Mesh");
+          line.append(allJobs, settings);
+        } else line.append(allJobs, addSession);
       } else {
         const tools = role === "pa" ? link("tasks", icon("clock"), tr("定时任务", "Schedules")) : link("tasks/schedule", icon("clock"), tr("心跳任务", "Heartbeats"));
         tools.className = "club-create";
@@ -313,11 +359,11 @@ function mount(root, initial) {
     if (role === "shadow") choices.push([tr("动态", "Activity"), "activity", "pulse"]);
     if (local && !ctx.club.key) choices.pop();
     if (!search && !local) {
-      if (!selected?.retired) choices.push([tr("记忆", "Memory"), "memory", "memory"], [tr("设置", "Settings"), "settings", "tune"]);
+      if (!selected?.retired && selected?.worker.runtime !== "pack") choices.push([tr("记忆", "Memory"), "memory", "memory"], [tr("设置", "Settings"), "settings", "tune"]);
     }
     for (const [label, key, sym] of choices) {
       const b = link(path(key), icon(sym), label);
-      if (key === "trace" && !local && ctx.data.debug?.enabled) {
+      if (key === "trace" && !local && selected?.worker.runtime !== "pack" && ctx.data.debug?.enabled) {
         const dot = el("i", "trace-recording");
         dot.title = tr("调试模式已开启，输入与输出保留 7 天", "Debug mode is on. Inputs and outputs are kept for 7 days.");
         b.append(dot);
@@ -333,7 +379,15 @@ function mount(root, initial) {
       jump.title = tr("打开任务详情", "Open task details");
       tabs.append(jump);
     }
-    drawIfChanged(top, div("", line, tabs));
+    const w = selected?.worker;
+    let access;
+    if (w?.mesh) {
+      const { type, permission, scope, reply } = peerView(w, ctx.online);
+      access = div("club-peer-access", icon("mesh"), el("span", "", type + " · " + permission),
+        scope && el("span", "", scope), el("span", "", reply),
+        tab === "trace" && hint(tr("仅显示本机轨迹", "Local trace only")));
+    }
+    drawIfChanged(top, div(w?.runtime === "pack" ? "club-remote" : "", line, access, tabs));
   }
 
   const visibleResults = new Set();
@@ -372,6 +426,14 @@ function mount(root, initial) {
   function welcome() {
     const { worker: w, index } = selected;
     const art = div("club-welcome-art", div("club-loop"), portrait({ avatar: roleAvatar(ctx.current.active, "pa") }), icon("stellar"), portrait(w, index));
+    if (w.runtime === "pack") {
+      const guidance = selected.retired ? tr("当前无法向对端发送请求。你仍可查看已有会话。", "You can view past sessions while this connection is unavailable.") :
+        w.mesh?.capability === "consult" ? tr("对端 PA 可直接答复，也可请获准的成员只读核实共享资料。", "The other PA can answer directly or ask an authorized Worker to check shared material.") :
+        w.mesh?.capability === "draft" ? tr("请对端 PA 起草一份文本文件。完成后可在 Mesh 下载。", "Ask the other PA to draft a text file. Download it in Mesh when ready.") :
+        tr("对端 PA 会收到委托，安排这位 Worker 执行。结果由你的 PA 带回来。", "The other PA receives the task and assigns this Worker. Your PA brings the result back.");
+      return div("club-welcome", art, el("h2", "", w.name), el("p", "", guidance),
+        div("club-suggestions", link("mesh", icon("mesh"), "Mesh")));
+    }
     const action = button("club-welcome-edit", () => manage(w), icon("pencil"), tr("编辑职责", "Edit role"));
     return div("club-welcome", art, el("h2", "", tr("把任务交给 ", "Assign a task to "), el("span", "", w.name)),
       el("p", "", w.instructions || tr("告诉 Pasa 你希望完成什么。它会先回应你，再安排这位搭档执行。", "Tell Pasa what you need. Pasa will reply first and coordinate the work.")),
@@ -383,14 +445,15 @@ function mount(root, initial) {
     const w = selected.worker;
     const face = worker ? button("club-face", () => manage(w), portrait(w, selected.index)) :
       link("sessions", portrait({ avatar: roleAvatar(ctx.current.active, "pa") }));
-    face.title = worker ? tr("设置 ", "Configure ") + w.name : tr("主会话", "PA session");
-    if (worker) face.disabled = selected.retired;
+    face.title = worker ? w.runtime === "pack" ? "Mesh" : tr("设置 ", "Configure ") + w.name : tr("主会话", "PA session");
+    if (worker) face.disabled = selected.retired && w.runtime !== "pack";
     const meta = div("club-meta", el("strong", "excerpt", worker ? w.name : "Pasa"), el("span", "", label),
       time && el("time", "", when(time)));
     return div("club-row " + role, face, div("club-text", meta, children));
   }
-  function turnView({ job, request, reply }, n, timeline) {
+  function turnView({ job, request, reply, remoteStatus }, n, timeline) {
     const turn = div("club-turn");
+    const pack = selected.worker.runtime === "pack";
     if (request && (n || !job)) turn.append(div("club-user-text", el("p", "", clubRequest(request.text)?.text || request.text)));
     if (!job) {
       const pending = !reply || reply.status === "pending";
@@ -403,14 +466,15 @@ function mount(root, initial) {
     const jobLink = link("tasks/" + job.id, displayId(job.id), icon("up-right"));
     const assignment = div("club-assignment", jobLink, el("span", "", job.goal),
       job.etaMinutes && hint(tr("预计 ", "About ") + job.etaMinutes + tr(" 分钟", " min")));
-    const label = !job.continueFrom ? tr("派发任务", "Assigned") : job.sessionId ? tr("追加任务", "Follow-up") : tr("追问 ", "Follow up on ") + displayId(job.continueFrom) + tr(" · 新线程", " · New thread");
+    const label = pack ? tr("跨节点请求", "Mesh request") :
+      !job.continueFrom ? tr("派发任务", "Assigned") : job.sessionId ? tr("追加任务", "Follow-up") : tr("追问 ", "Follow up on ") + displayId(job.continueFrom) + tr(" · 新线程", " · New thread");
     turn.append(row("pa", label, reply?.at || job.createdAt,
       reply?.text && replyText(reply.text), assignment));
     const runtime = timeline.findLast(e => e.operation === "runtime.turn")?.runtime || job.runtimeOverride;
     const trace = link(clubPath(selected.worker.id, session.key, "trace"), icon("traces"), tr("轨迹", "Trace"));
-    const details = div("club-run-line", ctx.status(job.status),
-      runtime && hint(ctx.runtimes[runtime] || runtime), trace);
-    if (job.cwd) {
+    const details = div("club-run-line", ctx.status(job.status), remoteStatus && hint(remoteStatus),
+      !pack && runtime && hint(ctx.runtimes[runtime] || runtime), trace);
+    if (!pack && job.cwd) {
       const folder = el("span", "club-run-directory", icon("folder"), el("span", "excerpt", folderName(job.cwd)));
       folder.title = job.cwd;
       details.insertBefore(folder, trace);
@@ -419,15 +483,22 @@ function mount(root, initial) {
     if (end?.durationMs != null) details.insertBefore(hint(ctx.elapsed(end.durationMs)), trace);
     const running = job.status === "running";
     const progress = running && timeline.findLast(e => e.operation === "tool" && e.toolName);
-    const block = row("worker", tr("执行记录", "Execution"), end?.occurredAt, details,
+    const sameReply = pack && job.output && job.output === job.report?.text;
+    const block = row("worker", pack ? tr("对端回执", "Peer response") : tr("执行记录", "Execution"), end?.occurredAt, details,
+      pack && job.status === "failed" ? link("mesh", tr("查看协作动态", "View Mesh activity"), icon("arrow")) :
+      sameReply ? el("details", "club-peer-copy", el("summary", "", tr("与 PA 回复一致 · 查看原文", "Same as PA reply · View original")), replyText(job.output)) :
       job.output ? replyText(job.output) :
+      running && pack ? !remoteStatus && div("club-thinking", dots(1), tr("等待对端回执…", "Waiting for a response…")) :
       running ? div("club-thinking", dots(1), progress ? tr("最近工具 · ", "Latest tool · ") + progress.toolName : tr("正在执行任务…", "Working…")) :
       job.status === "interrupted" && link("tasks/" + job.id, tr("任务已中断，查看恢复选项", "Interrupted. View recovery options"), icon("arrow")));
+    if (selected.worker.mesh?.capability === "draft" && job.status === "succeeded")
+      block.lastElementChild.append(link("mesh", tr("前往 Mesh 下载", "Download in Mesh"), icon("arrow")));
     if (isUnread(job, seen)) block.dataset.read = readKey(job);
     turn.append(block);
     if (job.report?.text) {
-      const role = job.report.quiet ? tr("静默记录", "Quiet entry") : job.deliveredAt ? tr("回复你", "Reply to you") : tr("待交付", "Awaiting delivery");
+      const role = job.externalSource ? tr("本机汇总", "Local summary") : job.report.quiet ? tr("静默记录", "Quiet entry") : job.deliveredAt ? tr("回复你", "Reply to you") : tr("待交付", "Awaiting delivery");
       const delivery = row("pa", role, job.deliveredAt, replyText(job.report.text));
+      if (job.externalSource) delivery.append(link("mesh", tr("查看外发状态", "Check release"), icon("arrow")));
       delivery.classList.add("club-answer");
       turn.append(delivery);
     } else if (job.output && !job.deliveredAt) {
@@ -447,7 +518,7 @@ function mount(root, initial) {
         lastEvent = event.id;
       }
     }
-    const fingerprint = JSON.stringify([selected.worker.name, selected.worker.avatar, selected.worker.instructions,
+    const fingerprint = JSON.stringify([selected.worker.name, selected.worker.avatar, selected.worker.instructions, selected.retired,
       roleAvatar(ctx.current.active, "pa"), roleAvatar(ctx.current.active, "shadow"),
       session?.turns, session?.waiting && ctx.data.session?.queued, lastEvent]);
     if (!changed && lastLog === fingerprint) return;
@@ -532,10 +603,13 @@ function mount(root, initial) {
     mode.textContent = plan.label;
     note.textContent = plan.note || "";
     renderDirectory();
-    input.placeholder = plan.parent ? tr("追加要求，由 PA 交给 ", "Ask Pasa to have ") + name + tr(" 继续…", " continue…") :
+    input.placeholder = w.mesh?.capability === "consult" ? tr("请 Pasa 向「" + w.mesh.name + "」咨询…", "Ask Pasa to consult {0}…", w.mesh.name) :
+      w.mesh?.capability === "draft" ? tr("告诉 Pasa，需要对方起草什么文件…", "Tell Pasa what file you’d like drafted…") :
+      plan.parent ? tr("追加要求，由 PA 交给 ", "Ask Pasa to have ") + name + tr(" 继续…", " continue…") :
       tr("告诉 Pasa，希望 ", "Tell Pasa what ") + name + tr(" 做什么…", " should do…");
     input.disabled = !!activeDraft.sending;
-    select.disabled = !!w.webSearch || input.disabled;
+    runtime.hidden = w.runtime === "pack";
+    select.disabled = !!w.webSearch || runtime.hidden || input.disabled;
     runtime.title = w.webSearch ? tr("联网查询使用隔离的 Codex 临时会话，不支持临时切换运行时。", "Web searches use isolated Codex sessions. The runtime is fixed.") : tr("临时选择运行时，不改动成员设置", "Choose a runtime for this session only");
     action.disabled = !input.value.trim() || input.disabled || !ctx.online;
     error.textContent = activeDraft.error || "";
@@ -559,7 +633,7 @@ function mount(root, initial) {
   select.onchange = () => { activeDraft.runtime = select.value; activeDraft.error = ""; controls(); };
   composer.onsubmit = async e => {
     e.preventDefault();
-    if (action.disabled) return;
+    if (action.disabled || composer.hidden || !ctx.online || selected?.retired) return;
     const draft = activeDraft;
     const w = selected.worker;
     const command = clubCommand(w, session?.latest, select.value, input.value);
@@ -602,12 +676,12 @@ function mount(root, initial) {
     const label = target === "inherit" ? ctx.runtimeLabel : ctx.runtimes[target] || target;
     const options = el("select");
     options.add(new Option(w.webSearch ? tr("Codex · 联网", "Codex · Web") : (last?.canContinue ? tr("沿用 · ", "Keep · ") : tr("默认 · ", "Default · ")) + label, ""));
-    if (!w.webSearch) for (const [id, name] of Object.entries(ctx.runtimes)) {
+    if (!w.webSearch && w.runtime !== "pack") for (const [id, name] of Object.entries(ctx.runtimes)) {
       if (id === "inherit" || (id.startsWith("fake-") && !ctx.data.runtime?.startsWith("fake-") && !w.runtime.startsWith("fake-"))) continue;
       options.add(new Option(name, id));
     }
     if (select.innerHTML !== options.innerHTML) select.replaceChildren(...options.children);
-    if (changed) {
+    if (changed || input.value !== (activeDraft.text || "")) {
       input.value = activeDraft.text || "";
       bound.setAttribute("aria-expanded", "false");
       resize();

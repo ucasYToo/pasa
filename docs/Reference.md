@@ -6,11 +6,11 @@
 
 ## 离线安装
 
-从 GitHub Releases 下载 [pasa-cli-0.1.1.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.1.1/pasa-cli-0.1.1.tgz)。在安装包所在目录打开终端。包内包含运行依赖，下载后即可离线安装和试用。
+从 GitHub Releases 下载 [pasa-cli-0.2.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.2.0/pasa-cli-0.2.0.tgz)。在安装包所在目录打开终端。包内包含运行依赖，下载后即可离线安装和试用。
 
 ```sh
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.1.1.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.2.0.tgz
 export PATH="$prefix/bin:$PATH"
 pasa --version
 pasa --demo
@@ -64,6 +64,10 @@ Web 默认监听 `127.0.0.1:4173`，使用终端输出的地址。可用 `pasa -
 **停止 Pasa**　`pasa --web` 在前台运行，使用时请保留终端窗口。要停止服务，可在原终端按 Ctrl+C，点击网页顶栏的电源按钮，或选择「设置 → 服务与账号 → 停止 Pasa」。未开启密码登录时，也可以在另一个终端运行 `pasa stop`，默认连接 4173。自定义端口请按实际端口运行，例如 `pasa stop --port 4175`。该实例的 IM 和定时任务会一起停止，运行中的任务可能中断。[登录自启动](Autostart.md)设置保持不变。
 
 [运行时配置与实测](Runtimes.md)列出了三种本机登录方式。macOS 上会优先查找 DeepSeek Harness 桌面版内置的 `dsh`。通过桌面账号登录即可使用，若已有 `DEEPSEEK_API_KEY`，可显式配置 `provider: "deepseek-account"` 选择账号线路。三个真实运行时会将模型输入发给相应服务。离线回显适合检查任务、持久化和关注流程，使用 `/job` 直接派活。
+
+## Mesh 注册中心
+
+局域网和 Tailscale 直连无需中心。节点无法互访时，可在独立工作目录运行 `pasa hub`。它仅启动注册中心，默认监听 `127.0.0.1:43940`，使用原生 TLS over TCP。用 `--host` 指定监听地址，`--port 0` 自动选端口。在同一目录另开终端运行 `pasa hub code mesh.example.com:43940`，换成节点可达的主机名和实际端口。输出是可复用的高权限加入码，勿贴入 PA 对话。节点另用一次性邀请授权委托。详见[部署、单机三进程示例与凭据更换](Mesh.md#自建注册中心)。
 
 ## 远程管理后台
 
@@ -131,12 +135,13 @@ pasa.example.com {
 | 入口 | 常用操作 |
 | --- | --- |
 | 概览 `#overview` | 从协作空间进入主会话、影子或 Worker。查看进行中任务、消息排队、今日用量、七天趋势和近期结果。详见[统计口径](Execution-Trace.md#概览统计) |
-| [Pasa Club](Workers.md) `#workers` | 顶部固定 PA 和影子，下方按 Worker 展开会话。成员名旁是默认运行时。会话先看 5 个，每次再展开 5 个。点头像进入该成员设置 |
+| [Pasa Club](Workers.md) `#workers` | 顶部固定 PA 和影子，下方按 Worker 展开会话。成员名旁是默认运行时。会话先看 5 个，每次再展开 5 个。点本机成员头像进入设置。已配对的远端 Worker 也列在这里，每项新委托独立开会话 |
 | Club → Pasa `#pa` | 在一个对话中查看 Web 和 IM，按来源、对方、关键词或失败状态筛选。进入[主会话轨迹](Execution-Trace.md)查看从消息到派工和回报的过程。可中断本轮或开始新会话。换会话取消待核实的请求，已派发的 Worker 继续执行 |
 | Club → 影子 `#shadow-agent` | 只读对话显示同步消息、PA 咨询、心跳、任务开始与结果复核。点消息旁的轨迹看这一轮。动态、记忆和设置仍可单独打开 |
 | Club → 记忆 | 查看角色目录，直接编辑本机 Markdown 文件，查看和恢复历史版本。Worker 的“当天笔记”可跳回每次执行的最后回复。各角色的系统知识和工作区 Skill 见[记忆与交班](Daily-Memory.md) |
 | **设置 → 记忆整理** | 默认本机时间每天 03:00 交班。可对 PA 说“每天两点半整理记忆，优先保留未完成事项”。想现在就看成果，先保存偏好，再点「立即整理」。会调用真实模型、写入记忆，模拟运行时不可用 |
 | 设置 → [调试模式](Debug.md) `#settings` | 默认关闭。打开后，PA、影子和 Worker 的运行轨迹可逐轮展开系统指令、实际输入和最终输出。开关随任务库保存，重启继续记录，滚动保留 7 天 |
+| [Mesh](Mesh.md) `#mesh` | 默认关闭。单向授权，[咨询和任务委托](Mesh.md#三个独立的设置)各自选择禁止、直接允许、接收方 PA 自主判断或接收方主人审批。回复外发另选直接回复、PA 判断或主人审核（默认）。委托只开放选中的 Worker。默认长期有效，也可设[授权限制](Mesh.md#长期和临时授权)。兼容旧入口 `#pack`。 |
 | Club → 搜索 `#club-search` | 查找消息、任务、结果和工具名。切换到 `#traces`，按日期、轨迹、会话、运行时或任务筛选历史技术事件 |
 | [任务中心](Schedules.md) `#tasks` | 默认设置 PA 定时任务和影子心跳。在“运行记录”中筛选任务，点任务名跳到 Club 对应会话。已授权的本地观察记录只读 |
 | 设置 `#settings` | 选择主 Agent、影子的运行时、模型、推理强度和工作目录，或沿用启动模板。用 `#channels` 配置私聊、`#goals` 管理[文件关注](Goals.md) |
@@ -147,17 +152,17 @@ pasa.example.com {
 
 在控制台按 `⌘ K` 或 `Ctrl K` 快速查找设置、成员和任务。可以搜「微信」「开机自启动」，也可以用 `#12` 或 `j12` 精确定位任务。使用方向键与回车跳转，Esc 关闭。Club 支持筛选进行中的会话和未读结果。
 
-在任务中心委托后会回到 PA 对话，看回执、追问和任务卡。提交失败时原内容会保留。概览的近期消息和轨迹可分别打开。点击中断提示会筛出对应记录，确认后再决定是否恢复。Pack 的规划说明在“设置 → Pack 协作”。
+在任务中心委托后会回到 PA 对话，看回执、追问和任务卡。提交失败时原内容会保留。概览的近期消息和轨迹可分别打开。点击中断提示会筛出对应记录，确认后再决定是否恢复。
 
 在 macOS 或 Linux 的持久化实例中，打开[设置 → 本地观察](Hooks.md)，开启 Claude Code、Codex 或 DeepSeek Harness（DSH）。**每个运行时只需打开一次开关**，使用同一份运行时配置的所有工作目录都生效。Codex 需在 `/hooks` 中审核 Pasa 命令。切换 DSH 开关前请退出 DSH，切换后重新打开。
 
 在 **Pasa Club → 本地会话** 选择运行时，即可查看不同仓库的只读对话和轨迹。新收到的用户输入、最终回复和步骤元数据在本机保留 7 天。Pasa 跳过自己托管的会话，不扫描历史。关闭后移除本实例的注册并隐藏记录。
 
-影子心跳可使用在办任务快照，个性化巡查内容通过指令设置。Pack 节点网络、任意脚本定时执行和 Webhook 派活未开放。审批可由执行器插件提供。
+影子心跳可使用在办任务快照，个性化巡查内容通过指令设置。任意脚本定时执行和 Webhook 派活未开放。审批可由执行器插件提供。
 
 ## 状态与恢复
 
-默认配置位于 [examples/codex.json](../examples/codex.json)。Codex 插件复用一个 stdio app-server 进程，按线程与轮次分流。运行时使用只读沙箱。PA 主会话按工作目录恢复，前台消息依次处理，内置执行器最多并行处理 3 个独立会话，同一 Worker 会话内依次执行。
+默认配置位于 [examples/codex.json](../examples/codex.json)。Codex 插件复用一个 stdio app-server 进程，按线程与轮次分流。Codex 默认使用只读沙箱。可在 [Pasa Club → 本机 Worker → 设置](Workers.md#codex-工作区写入) 为显式选择 Codex 的普通成员单独开启 `workspaceWrite`，允许它写入工作区、运行测试。PA 主会话按工作目录恢复，前台消息依次处理，内置执行器最多并行处理 3 个独立会话，同一 Worker 会话内依次执行。
 
 用自然语言委托即可。Web、IM、CLI 发送的 `/job --key tides 写一份潮汐讲解` 也是给 PA 的消息。PA 可派工、追问或直接答复。只有可信最终回复声明了任务，宿主才会校验、持久化并返回编号。离线示例里的 fake PA 会对 `/job` 作出确定的派工回复。关闭 `assistant.config.allowModelDispatch` 后，所有入口都停止新派工。
 
@@ -189,6 +194,8 @@ pasa.example.com {
 单批最多 8 项，每项只接受 `key` 与 `goal`。模型使用独立的 `pa:` 键前缀，重放相同请求须沿用键和目标。所有任务通过同一执行器，权限和工作目录由宿主配置。整批通过校验后以一次 SQLite 事务入队。主会话返回正文和实际编号，校验或提交失败时显示失败提示。中断时丢弃尚未完成的控制块。详见 [解析器](../packages/core/src/reply.ts) 和 [交互测试](../test/assistant.test.mjs)。
 
 ### PA 回复协议 v2
+
+[Mesh 外部来访](Mesh.md#每次启动的权限)使用更小的操作范围。需要派工时只提交一项，明确指定 `workerId` 和 `permission`，保持原始 `goal`。不续接、不指定新收件人、不管理本机。下方续接示例适用于普通本机请求。
 
 当前 PA 默认使用 v2，兼容上面的 v1。假设最新任务编号为 108，PA 决定让原成员接着第 105 号任务工作。
 
@@ -229,6 +236,7 @@ npm run demo -- examples/stream.json "Hello, Pasa."
 | `@pasa/runtime-codex` | 通过 app-server 打开、恢复和中断线程，规范化流式事件 |
 | `@pasa/store-sqlite` | 提供文件式记忆及任务、会话、异步核实与轨迹存储 |
 | `@pasa/executor-local`、`@pasa/executor-workers` | 单执行器契约和[命名 Worker](Workers.md)，基于独立会话保存续接点 |
+| `@pasa/pack` | [跨节点协作](Mesh.md)的设备发现、配对、授权、直连或注册中心桥接、指定 Worker 委托、任务关联与结果回传 |
 | `@pasa/runtime-fake-echo`、`@pasa/runtime-fake-stream` | 两个可替换的运行时插件。后者还支持分块、中断和进程内恢复句柄 |
 | `@pasa/runtime-claude`、`@pasa/runtime-deepseek` | 分别适配 Claude Code 和 DeepSeek Harness，共用 `runtime-process` 管理子进程 |
 | `@pasa/channel-web`、`@pasa/channels-im` | 本机控制台、单人私聊渠道 |

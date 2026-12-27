@@ -385,6 +385,17 @@ export class Preferences {
     this.error = "新设置启动失败，已回到上一份可用配置。请检查目录、端口与运行时。";
   }
 
+  /** The inherited text adapter needs a fresh process. Keep the launcher out of the Worker roster and profile. */
+  restrictedLauncher() {
+    const plugin = this.paPlugin && configurePa(this.paPlugin, this.active.pa);
+    const { runtime } = describePa(plugin);
+    const { command, provider } = props(plugin);
+    return {
+      ...(isReal(runtime) && typeof command === "string" && { command }),
+      ...(runtime === "deepseek" && typeof provider === "string" && { provider }),
+    };
+  }
+
   build(): KernelConfig {
     const { im, workers, defaultWorker, shadow, paPrompt, shadowPrompt } = this.active;
     const { reactive, shareActivity, timeoutMs, intervalMs, cooldownMs, dailyBudget } = shadow;

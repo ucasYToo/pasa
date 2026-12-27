@@ -1,5 +1,5 @@
 import { t as tr, locale } from "./i18n.js";
-import { displayId } from "./club-model.js";
+import { displayId, isPack } from "./club-model.js";
 import { turnPanel } from "./club-debug.js";
 
 // The caller supplies one Worker's ordered conversation. A trace alone may include siblings,
@@ -32,6 +32,7 @@ function fold(records) {
 }
 
 function project(job, records, index) {
+  const remote = isPack(job.workerId);
   const spans = fold(records);
   const events = [...spans.values()];
   const last = op => events.findLast(s => s.first.operation === op);
@@ -54,6 +55,10 @@ function project(job, records, index) {
     if (op === "job.resume" || op === "job.cancel") {
       add("control", op === "job.resume" ? tr("恢复任务", "Resume task") : tr("取消任务", "Cancel task"), "", span);
     } else if (op === "job.execute" || op === "runtime.turn") {
+      if (remote) {
+        add("run", "Mesh", tr("跨节点请求 · 含对端处理与等待时间", "Peer request · Processing and wait time"), span);
+        continue;
+      }
       // A runtime turn nested under an execution is part of that attempt, not another run.
       if (op === "runtime.turn" && spans.get(first.parentSpanId)?.first.operation === "job.execute") continue;
       const turn = (op === "runtime.turn" ? span : nested.get(first.spanId))?.first;
@@ -75,13 +80,14 @@ function project(job, records, index) {
   if (["succeeded", "failed", "cancelled", "interrupted"].includes(job.status)) {
     const ok = job.status === "succeeded";
     // Never render a raw exception, hidden reasoning, tool arguments or tool return values.
-    add("output", ok ? tr("Worker 输出", "Worker output") : "Worker " + phases[job.status],
+    add("output", remote ? tr("对端回执", "Peer response") : ok ? tr("Worker 输出", "Worker output") : "Worker " + phases[job.status],
       ok ? job.output || tr("未记录输出正文", "Output not recorded") : job.status === "failed" ? tr("执行失败，未保留原始错误详情。", "Execution failed. Raw error details were not retained.") : "",
       null, { at: job.updatedAt, phase: job.status });
   }
   const report = last("job.report"), delivery = last("delivery")?.last;
   if (job.report || report) {
     const state = !job.report ? phases[report.last.phase] : job.report.quiet ? tr("静默 · 未通知", "Quiet · No notification")
+      : job.externalSource ? tr("已汇总 · 去 Mesh 核对外发", "Prepared · Check release in Mesh")
       : measured(job.deliveredAt) ? tr("已送达", "Delivered") : delivery?.phase === "failed" ? tr("交付失败", "Delivery failed") : tr("待交付", "Awaiting delivery");
     add("report", tr("PA 回报", "PA report"), job.report?.text || "", report, {
       at: job.deliveredAt ?? delivery?.occurredAt ?? report?.last.occurredAt,
@@ -94,7 +100,7 @@ function project(job, records, index) {
   const attempts = turns.map(({ first, last }) => ({
     traceId: first.traceId, spanId: first.spanId, occurredAt: first.occurredAt, phase: last.phase,
   }));
-  return { id: job.id, traceId: job.traceId, index, status: phases[job.status], rows, attempts };
+  return { id: job.id, traceId: job.traceId, ...(job.externalSource && job.permission === "readOnly" && { lookup: true }), index, status: phases[job.status], rows, attempts };
 }
 
 export function clubRounds(jobs, traces) {
@@ -102,7 +108,7 @@ export function clubRounds(jobs, traces) {
   for (const event of traces) {
     const group = byId.get(event.jobId);
     if (!group || !event.traceId || event.traceId !== group.job.traceId || !event.spanId) continue;
-    if ((event.actor === "worker" && workerOps.has(event.operation)) ||
+    if ((event.actor === "worker" && (isPack(group.job.workerId) ? event.operation === "job.execute" : workerOps.has(event.operation))) ||
         (event.actor === "pa" && paOps.has(event.operation))) group.records.push(event);
   }
   return [...byId.values()].map(({ job, records }, i) => project(job, records, i + 1));
@@ -139,7 +145,8 @@ function createView(initial) {
     toggleLabel();
   });
   const flow = div("ct-flow");
-  const node = div("club-trace", stats, div("ct-chart", labels, map),
+  const chart = div("ct-chart", labels, map);
+  const node = div("club-trace", stats, chart,
     div("ct-actions", el("label", "ct-query", icon("search"), input), count, toggle), flow);
   const details = new Map(), dots = new Map(), headers = new Map();
   const toggleLabel = () => { toggle.textContent = flow.querySelector(".ct-row:not([open])") ? tr("展开步骤", "Expand steps") : tr("收起步骤", "Collapse steps"); };
@@ -212,7 +219,7 @@ function createView(initial) {
     if (ctx.data.debug && round.attempts.length) {
       for (const [i, turn] of round.attempts.entries()) {
         const title = span("ct-round-title", ...meta(),
-          round.attempts.length > 1 && span("", tr("尝试 ", "Attempt ") + (i + 1)),
+          round.attempts.length > 1 && span("", (round.lookup ? tr("检索步骤 ", "Lookup step ") : tr("尝试 ", "Attempt ")) + (i + 1)),
           span("", phases[turn.phase] || round.status), span("ct-io", tr("输入与输出", "Input & output")));
         const panel = turnPanel(turn, ctx, { title });
         if (previous?.panels.get(turn.spanId)?.open) panel.open = true;
@@ -291,18 +298,28 @@ function createView(initial) {
       map.scrollLeft = flow.scrollTop = 0;
     }
     const rows = clubRounds(jobs, ctx.traces);
-    const hash = JSON.stringify([rows, ctx.data.debug?.enabled]);
+    const remote = isPack(ctx.club?.id);
+    const hash = JSON.stringify([rows, ctx.data.debug?.enabled, remote]);
     if (version === hash) return;
     version = hash;
     rounds = rows;
     const total = clubTotals(rounds);
     const metric = (name, value) => span("ct-metric", name, el("strong", "", value));
-    stats.replaceChildren(metric(tr("轮次", "Turns"), rounds.length), metric(tr("已报耗时", "Reported time"), total.duration == null ? "—" : elapsed(total.duration)),
-      metric(tr("模型记录", "Model events"), total.model), metric(tr("工具调用", "Tool call"), total.tool),
-      metric(tr("输入 / 输出", "Input / output"), number(total.inputTokens) + " / " + number(total.outputTokens)),
-      metric(tr("缓存", "Cached"), number(total.cachedInputTokens)), metric(tr("费用", "Cost"), cost(total.costUSD)));
-    stats.title = tr("只累计 Worker 已报告的执行耗时与用量，缺失项显示 —。", "Totals include only duration and usage reported by the Worker. Missing values appear as —.");
-    renderMap();
+    chart.hidden = remote;
+    if (remote) {
+      stats.replaceChildren(metric(tr("请求", "Requests"), rounds.length), metric(tr("本机等待", "Local wait"), total.duration == null ? "—" : elapsed(total.duration)),
+        span("", tr("对端模型和工具调用不在本机显示。", "Peer model and tool calls stay on the other node.")));
+      stats.title = "";
+      dots.clear();
+      map.replaceChildren();
+    } else {
+      stats.replaceChildren(metric(tr("轮次", "Turns"), rounds.length), metric(tr("已报耗时", "Reported time"), total.duration == null ? "—" : elapsed(total.duration)),
+        metric(tr("模型记录", "Model events"), total.model), metric(tr("工具调用", "Tool call"), total.tool),
+        metric(tr("输入 / 输出", "Input / output"), number(total.inputTokens) + " / " + number(total.outputTokens)),
+        metric(tr("缓存", "Cached"), number(total.cachedInputTokens)), metric(tr("费用", "Cost"), cost(total.costUSD)));
+      stats.title = tr("只累计 Worker 已报告的执行耗时与用量，缺失项显示 —。", "Totals include only duration and usage reported by the Worker. Missing values appear as —.");
+      renderMap();
+    }
     paint();
   } };
 }

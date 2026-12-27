@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { runningVersion } from "./npm-install.js";
+import { hubCommand } from "./hub.js";
 import { stopService } from "./stop.js";
 import { Updates } from "./updates.js";
 import { createInterface } from "node:readline";
 import { setImmediate as yieldToWorkers } from "node:timers/promises";
 import { type AssistantReply, ShadowInbox, assistantKey, createAssistantPlugin, corePlugin, sessionObserverPlugin, shadowTriggersPlugin } from "@pasa/core";
+import { packExecutorKey, packKey, packPlugin } from "@pasa/pack";
 import { runtimeCatalog, workersPlugin } from "@pasa/executor-workers";
 import { management, intervene } from "./management.js";
 import { reviewSettings, startClock } from "./clock.js";
@@ -160,7 +162,8 @@ async function main(): Promise<void> {
     return;
   }
   const args = process.argv.slice(2);
-  const flag = args[0] === "--web" || args[0] === "stop" ? args[1] : args[0];
+  const flag = args[0] === "hub" && args[1] === "code" ? args[2]
+    : args[0] === "--web" || args[0] === "stop" || args[0] === "hub" ? args[1] : args[0];
   if (flag === "--help" || flag === "-h") {
     console.log(args.at(-1) === "zh" ? `Pasa ${runningVersion} · 使用说明
   pasa --demo            免登录打开临时 Web 示例，退出后数据清空
@@ -172,6 +175,8 @@ async function main(): Promise<void> {
     --origin HTTPS地址    只接受指定 HTTPS 反向代理的域名和来源，必须设密码。
   可信内网示例  pasa --web --host 0.0.0.0 --password  （HTTP 未加密，公网请用 HTTPS 代理）
   pasa stop [--port N]   停止指定端口的本机服务，默认 4173。保留登录自启动设置。
+  pasa hub [--host HOST] [--port N]  仅启动 Mesh 注册中转中心，默认 127.0.0.1:43940，0 自动选端口。
+  pasa hub code HOST[:PORT]  在中心启动目录打印加入码。使用其他节点可达的地址，请保密。
   pasa [配置.json]        启动对话或已配置的 IM
   pasa --version          查看版本
 在对话里输入 /help 查看指令，按 Ctrl+C 退出。` : `Pasa ${runningVersion}
@@ -184,9 +189,19 @@ async function main(): Promise<void> {
     --origin HTTPS_URL   Require this HTTPS reverse proxy origin and a password.
   Private network example  pasa --web --host 0.0.0.0 --password  (plain HTTP, use an HTTPS proxy for internet access)
   pasa stop [--port N]   Stop the local service (default port 4173). Start at login stays unchanged.
+  pasa hub [--host HOST] [--port N]  Run only the Mesh registry and relay. Default 127.0.0.1:43940, 0 for a free port.
+  pasa hub code HOST[:PORT]  Print a private join code in the hub directory. Use a host reachable by peers.
   pasa [file.json]       Start chat or the configured IM service.
   pasa --version         Print the installed version.
 Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa --help zh`);
+    return;
+  }
+  if (args[0] === "hub") {
+    try { await hubCommand(args.slice(1)); }
+    catch (error) {
+      report(error);
+      process.exitCode = 1;
+    }
     return;
   }
   if (args[0] === "stop") {
@@ -211,22 +226,33 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
   let fallback: typeof preferences.active | undefined;
   while (true) {
     const links = new LinkedHosts();
+    const current = preferences.build();
+    const runtime = current.plugins.find(p => p.id.startsWith("runtime-") && p.enabled !== false);
+    const pack = preferences.file && packPlugin({
+      directory: preferences.file.replace(/\.settings\.json$/, ".pack"),
+      receive: !!runtime && preferences.allowsManagement,
+      ...(runtime && { runtime: runtime.id.slice("runtime-".length) }),
+    });
+    const shadowKey = preferences.active.shadowRuntime === "inherit" ? undefined : shadowSessionKey;
     const catalog = [wechat,
       workersPlugin, webPlugin, goalsPlugin, insightPlugin, hooksPlugin, nativeHooksPlugin, telegramPlugin, feishuPlugin, larkPlugin,
-      createAssistantPlugin(preferences.active.shadowRuntime === "inherit" ? undefined : shadowSessionKey),
+      createAssistantPlugin(shadowKey),
       shadowRuntimePlugin, corePlugin, localExecutorPlugin, sqliteStorePlugin, sessionObserverPlugin, shadowTriggersPlugin,
       ...Object.values(runtimeCatalog), echoRuntimePlugin, streamRuntimePlugin,
     ];
-    const kernel = new Kernel(catalog, { requiredPlugins: ["assistant"] });
+    // Only the owner instance has access to Mesh. Isolated IM kernels use the base catalog.
+    const root = pack ? [...catalog.filter(p => p.manifest.id !== "assistant"),
+      pack, createAssistantPlugin(shadowKey, packExecutorKey)] : catalog;
+    const kernel = new Kernel(root, { requiredPlugins: ["assistant"] });
     const stop = new AbortController();
     let reload = false;
     const close = () => stop.abort();
     try {
-      const current = preferences.build();
       // A reload keeps the actual bound port, including after --port 0.
       const webPort = port ?? requestedPort;
       const plugins = current.plugins.map(p => p.id === "channel-web" && webPort !== undefined
         ? { ...p, config: { port: webPort } } : p);
+      if (pack) plugins.push({ id: "pack" });
       // Keep explicit profile providers intact. Built-in collection stays idle
       // until the owner registers a specific runtime and folder in the console.
       if (!plugins.some(p => ["observer-hooks", "observer-native", "session-observer", "shadow-triggers"].includes(p.id))) {
@@ -242,6 +268,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
       await links.start(kernel, current, catalog, preferences.active.connections, stop.signal);
       await runChannel(kernel, activePlugins, channel.id.slice("channel-".length), channel.config, stop.signal, {
         ...(access && { access }),
+        ...(kernel.has(packKey) && { pack: kernel.get(packKey) }),
         read: () => preferences.read(),
         directories: listDirectories,
         createDirectory,

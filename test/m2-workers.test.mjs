@@ -207,3 +207,23 @@ test("named Worker starts once in its own cwd and can resume after restart witho
   assert.equal(await readFile(count, "utf8"), "11");
   assert.deepEqual(service.errors, []);
 });
+
+test("Workspace writes require a named Codex Worker and cannot upgrade an existing session", async t => {
+  const { cwd, start, kernel } = await app(t);
+  const named = worker("builder", "codex", { cwd, workspaceWrite: true });
+  for (const patch of [{ runtime: "inherit" }, { runtime: "claude" }, { runtime: "fake-echo" },
+    { webSearch: true, cwd: "" }, { workspaceWrite: "yes" }]) {
+    assert.throws(() => workersPlugin.prepare({ workers: [{ ...named, ...patch }], defaultWorker: named.id }));
+  }
+  const { executor } = await start([named]);
+  assert.deepEqual(executor.workers[0].capabilities, ["workspace.write"]);
+  const old = { workerId: named.id, cwd, status: "succeeded", sessionId: "test-session",
+    sessionScope: JSON.stringify(["worker", named.id, "codex", cwd]) };
+  const editable = { ...old, sessionScope: JSON.stringify(["worker", named.id, "codex", cwd, "workspace-write"]) };
+  assert.equal(executor.canContinue(old), false);
+  assert.equal(executor.canContinue(editable), true);
+  await kernel.stop();
+  const readonly = (await start([{ ...named, workspaceWrite: false }])).executor;
+  assert.equal(readonly.canContinue(old), true);
+  assert.equal(readonly.canContinue(editable), false);
+});

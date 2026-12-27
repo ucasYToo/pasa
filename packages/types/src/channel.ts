@@ -25,6 +25,8 @@ export interface ChannelMessage {
 }
 
 export interface ChannelCapabilities {
+  /** Inbound messages are authenticated, owner-only private messages for this account. */
+  readonly privateOwner?: boolean;
   readonly acknowledgements: boolean;
   readonly replyTo: boolean;
   readonly suggestedReplies?: "draft" | "copy" | "text";

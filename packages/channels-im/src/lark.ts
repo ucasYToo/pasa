@@ -92,7 +92,7 @@ function larkChannel(channelId: Platform) {
 
       context.provide(service, {
         instance: chat.instance,
-        capabilities: { acknowledgements: false, replyTo: true, suggestedReplies: "text" },
+        capabilities: { privateOwner: true, acknowledgements: false, replyTo: true, suggestedReplies: "text" },
         async *receive(cancel, onReady, onAccepted) {
           const signal = AbortSignal.any([cancel, lifetime.signal]);
           if (signal.aborted) return;

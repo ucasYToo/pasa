@@ -30,6 +30,7 @@ interface Notification {
 }
 
 interface Result {
+  config?: { mcp_servers?: Record<string, unknown> };
   thread?: { id: string; ephemeral?: boolean; forkedFromId?: string | null };
   data?: {
     model: string; displayName?: string; hidden?: boolean; isDefault?: boolean; defaultReasoningEffort?: string;
@@ -40,7 +41,8 @@ interface Result {
   cwd?: string;
   instructionSources?: string[];
   runtimeWorkspaceRoots?: string[];
-  sandbox?: { type: string; networkAccess?: boolean };
+  isolatedDynamicTools?: boolean;
+  sandbox?: { type: string; networkAccess?: boolean; writableRoots?: string[] };
   approvalPolicy?: string;
 }
 
@@ -98,6 +100,14 @@ export class AppServer {
       ...(experimentalApi && { capabilities: { experimentalApi } }),
     });
     this.write({ method: "initialized" });
+  }
+
+  // An empty mcp_servers table is merged with local settings. Override each
+  // entry explicitly and never copy launcher arguments or secrets into a turn.
+  async disableMcp(cwd: string) {
+    const { config } = await this.request("config/read", { cwd, includeLayers: false });
+    if (!config) throw new Error("Cannot read Codex tool configuration");
+    return Object.fromEntries(Object.keys(config.mcp_servers ?? {}).map(name => [name, { enabled: false }]));
   }
 
   async request(method: string, params: object): Promise<Result> {

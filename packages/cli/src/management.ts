@@ -143,6 +143,7 @@ export function management(kernel: Kernel, prefs: Preferences, plugins: readonly
   const provider = kernel.has(runtimeProviderKey) ? kernel.get(runtimeProviderKey) : undefined;
   const notes = kernel.get(memoryStoreKey);
   const roles = kernel.has(workerRolesKey) ? kernel.get(workerRolesKey) : undefined;
+  roles?.bindRestrictedRuntime?.(prefs.restrictedLauncher());
   function prepareMember(worker: Worker, selected: string) {
     if (!notes?.roleDirectory || !roles?.bindWorkspace) return;
     const dir = notes.roleDirectory(`worker:${worker.id}`);

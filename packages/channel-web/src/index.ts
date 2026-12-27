@@ -6,7 +6,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { type ConsoleAccess, requestOrigin } from "./access.js";
 export { ConsoleAccess } from "./access.js";
 import {
-  channelAdapterKey, createServiceKey, definePlugin, traceEvent, traceStoreKey,
+  channelAdapterKey, createServiceKey, definePlugin, meshPendingEvent, traceEvent, traceStoreKey,
   type ChannelMessage, type ChannelReply, type DebugStore,
 } from "@pasa/types";
 export { avatars, cats, roleAvatar, themes } from "../public/avatars.js";
@@ -37,6 +37,7 @@ interface Controls {
 }
 
 export interface Admin {
+  pack?: { names(): Record<string, string>; workerIds?(): string[]; pendingCount?(): number; club?(): object; snapshot(): object; act(input: unknown): Promise<object> };
   access?: ConsoleAccess;
   observation?: {
     read(runtime: string, sessionId: string): object[];
@@ -103,10 +104,11 @@ const assets = new Map<string, readonly [string, string]>([
   ["/model-fields.js", ["model-fields.js", "text/javascript"] as const],
   ["/i18n.js", ["i18n.js", "text/javascript"] as const],
   ["/directory-picker.js", ["directory-picker.js", "text/javascript"] as const],
+  ["/mesh-graph.js", ["mesh-graph.js", "text/javascript"] as const],
   ["/app.js", ["app.js", "text/javascript"] as const],
   ["/style.css", ["style.css", "text/css"] as const],
 ]);
-for (const name of ["admin", "memory", "panels", "prompts", "schedules", "studio", "crew", "club", "club-trace", "club-views", "shadow-chat", "channels"]) {
+for (const name of ["admin", "memory", "pack", "panels", "prompts", "schedules", "studio", "crew", "club", "club-trace", "club-views", "shadow-chat", "channels"]) {
   assets.set(`/${name}.js`, [`${name}.js`, "text/javascript"]);
   assets.set(`/${name}.css`, [`${name}.css`, "text/css"]);
 }
@@ -145,6 +147,7 @@ export const webPlugin = definePlugin({
       for (const stream of streams) stream.write("data: update\n\n");
     };
     ctx.on(traceEvent, refresh);
+    ctx.on(meshPendingEvent, refresh);
     function record(message: WebMessage) {
       if (message.channel === "web" && message.role === "user" && message.status === "received") {
         const at = waiting.get(message.id);
@@ -204,6 +207,10 @@ export const webPlugin = definePlugin({
           return;
         }
         res.setHeader("Content-Type", "application/json");
+        if (req.method === "GET" && (path === "/api/mesh" || path === "/api/pack") && admin?.pack) {
+          res.end(JSON.stringify(admin.pack.snapshot()));
+          return;
+        }
         if (req.method === "GET" && path === "/api/service" && admin?.stop) {
           res.end(JSON.stringify(service));
           return;
@@ -222,6 +229,8 @@ export const webPlugin = definePlugin({
           const debug = controls?.debug;
           res.end(JSON.stringify({ ...state, ...queue, messages: [...messages.values()],
             ...(access && { webAccess: { host: access.host, origin: access.origin } }),
+            ...(admin?.pack && { packNames: admin.pack.names(), packWorkers: admin.pack.workerIds?.(), meshPending: admin.pack.pendingCount?.(),
+              ...admin.pack.club?.() }),
             ...(admin?.stop && { service }),
             ...(debug && { debug: { enabled: debug.enabled, persistent: debug.persistent } }),
             ...(admin?.autostart && { autostart: admin.autostart.snapshot() }),
@@ -262,7 +271,7 @@ export const webPlugin = definePlugin({
           res.end(JSON.stringify(controls.memory.list()));
           return;
         }
-        if (req.method === "POST" && ["/api/messages", "/api/directories", "/api/wechat", "/api/settings", "/api/schedules", "/api/updates", "/api/autostart", "/api/apply", "/api/stop", "/api/observation", "/api/session", "/api/memory", "/api/memory/review", "/api/debug"].includes(path)) {
+        if (req.method === "POST" && ["/api/messages", "/api/mesh", "/api/pack", "/api/directories", "/api/wechat", "/api/settings", "/api/schedules", "/api/updates", "/api/autostart", "/api/apply", "/api/stop", "/api/observation", "/api/session", "/api/memory", "/api/memory/review", "/api/debug"].includes(path)) {
           if (req.headers["content-type"]?.split(";")[0] !== "application/json") throw new TypeError();
           const settings = path === "/api/settings";
           const limit = settings ? 1024 * 1024 : 64_000;
@@ -298,6 +307,19 @@ export const webPlugin = definePlugin({
             return;
           }
           if (service.stopping) { res.writeHead(409).end(JSON.stringify({ error: "服务正在停止。" })); return; }
+          if ((path === "/api/mesh" || path === "/api/pack")) {
+            if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
+            if (!admin?.pack) { res.writeHead(404).end("{}"); return; }
+            try {
+              res.end(JSON.stringify(await admin.pack.act(input)));
+              refresh();
+            } catch (e) {
+              const err = e instanceof Error && "errorCode" in e
+                ? { errorCode: e.errorCode, error: e.message } : { errorCode: "unavailable" };
+              res.writeHead(400).end(JSON.stringify(err));
+            }
+            return;
+          }
           if (path === "/api/observation") {
             if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
             if (!admin?.observation) { res.writeHead(404).end("{}"); return; }

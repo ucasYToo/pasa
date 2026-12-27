@@ -1,7 +1,7 @@
 import { t as tr, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
 import { shadowChat, shadowInput } from "./shadow-chat.js";
-import { clubPath, clubRequest, dayNotes, displayId, localPath, localTitle } from "./club-model.js";
+import { clubPath, clubRequest, dayNotes, displayId, localPath, localTitle, workerRef } from "./club-model.js";
 import { localView } from "./club-local.js";
 import { editMember } from "./crew.js";
 import { replyText } from "./panels.js";
@@ -87,7 +87,7 @@ export function createViews(content, ui) {
     const jobs = new Map();
     for (const j of ctx.data.jobs) {
       const w = ctx.current.active.workers.find(w => w.id === j.workerId);
-      const label = [w?.name || j.workerId, displayId(j.id)].join(" · ");
+      const label = [w?.name || workerRef(j.workerId, ctx.data), displayId(j.id)].join(" · ");
       const href = j.workerId ? clubPath(j.workerId, j.id) : "tasks/" + j.id;
       jobs.set(j.id, { label, href });
       hit(j.createdAt, href, label, j.goal, j.id);

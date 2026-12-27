@@ -98,6 +98,28 @@ export function workerMemoryToggle({ el, div, hint }, worker) {
     input);
 }
 
+export function workerWriteToggle({ el, div, hint }, worker) {
+  const input = el("input");
+  input.type = "checkbox";
+  input.name = "workspaceWrite";
+  const label = el("label", "preference",
+    div("grow", el("strong", "", tr("允许 Codex 写入工作区并运行测试", "Allow Codex to write to the workspace and run tests")),
+      hint(tr("默认只读。开启后，该成员也能在接收授权的 Mesh 委托时修改工作目录中的文件。",
+        "Read-only by default. When enabled, this Worker can also edit files in its working directory on authorized Mesh requests."))),
+    input);
+  input.onchange = () => {
+    if (!input.disabled && input.checked) worker.workspaceWrite = true;
+    else delete worker.workspaceWrite;
+  };
+  label.update = () => {
+    label.hidden = input.disabled = worker.runtime !== "codex" || !!worker.webSearch;
+    if (input.disabled) delete worker.workspaceWrite;
+    input.checked = worker.workspaceWrite === true;
+  };
+  label.update();
+  return label;
+}
+
 export function editMember(ctx, original, preset, inline) {
   const { current, div, el, button, icon, field, hint, runtimes } = ctx;
   const { workers, defaultWorker } = current.settings;
@@ -128,6 +150,7 @@ export function editMember(ctx, original, preset, inline) {
     : directoryField(ctx, w);
   cwd.classList.add("wide-field");
   const models = modelFields("worker", w);
+  const write = workerWriteToggle(ctx, w);
   function loadModels() {
     const pa = current.settings.pa;
     if (w.runtime === "inherit") models.update(paRuntime(pa, current.paTemplate), pa);
@@ -159,7 +182,8 @@ export function editMember(ctx, original, preset, inline) {
       field(w, "instructions", tr("职责与启动 Prompt", "Role & startup prompt"), { wide: true, multiline: true,
         placeholder: tr("擅长什么、需要怎么做、按什么格式交付。PA 会参考开头 300 字来选择成员。", "Describe expertise, working style and deliverables. PA uses the first 300 characters to match tasks.") }),
       field(w, "runtime", tr("运行时", "Runtime"), { wide: true, choices: w.webSearch ? { codex: runtimes.codex } : runtimes,
-        disabled: w.webSearch, change: loadModels }), models, cwd),
+        disabled: w.webSearch, change() { write.update(); loadModels(); } }), models, cwd),
+    write,
     w.webSearch && hint(tr("每次联网检索使用独立的 Codex 临时会话，查询词会交给搜索服务。追问时会附上前一轮的问题和结果，不注入本地记忆。", "Each web search uses a temporary Codex session. Search providers receive the query. Follow-ups include the previous question and result. Local memory stays out of searches.")),
     workerMemoryToggle(ctx, w),
     draft && draft.instructions !== original.instructions && hint(tr("这里包含启动 Prompt 页尚未保存的改动，将一并保存。", "Includes unsaved startup prompt edits. Saving here applies those too.")),
@@ -230,6 +254,7 @@ function card(ctx, member, index, activityForMember = { count: 0 }) {
   use.disabled = !active;
   use.title = active ? tr("在对话中请 PA 委托给 ", "Ask PA to assign work to ") + active.name : tr("重载配置后可用", "Available after reload");
   const runtime = el("span", "member-runtime", icon("runtime"), member.runtime === "inherit" ? tr("跟随 PA", "Use PA settings") : ctx.runtimeName(member),
+    member.workspaceWrite && el("span", "web-cap", tr("可写", "Write")),
     member.webSearch && el("span", "web-cap", tr("联网", "Web")));
   runtime.title = ctx.runtimeName(member);
   const activity = recent && link("tasks/" + encodeURIComponent(recent.id), icon("clock"),

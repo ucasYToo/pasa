@@ -112,8 +112,10 @@ test("Web delivers once, streams updates and replays history after restart", { t
   assert.match(html, /关注与研究/);
   assert.deepEqual([...html.matchAll(/<section data-page="(\w+)"[^>]*>/g)]
     .filter(m => !m[0].includes("hidden")).map(m => m[1]), ["overview"]);
-  assert.deepEqual([...html.matchAll(/<a href="#(\w+)">/g)].map(m => m[1]),
-    ["overview", "workers", "tasks", "settings"]);
+  const nav = html.match(/<nav class="topnav"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.match(nav, /id="mesh-count"/);
+  assert.deepEqual([...nav.matchAll(/<a href="#(\w+)"[^>]*>/g)].map(m => m[1]),
+    ["overview", "workers", "tasks", "mesh", "settings"]);
   assert.match(html, /rel="icon" href="\/favicon\.svg"/);
   assert.match(html, /rel="icon" href="\/favicon\.ico"/);
   const svg = await request("/favicon.svg");
@@ -141,7 +143,7 @@ test("Web delivers once, streams updates and replays history after restart", { t
       if (!assets.includes(imported)) assets.push(imported);
     }
   }
-  for (const file of ["memory.js", "club.js", "club-model.js", "club-trace.js", "club-debug.js", "shadow-chat.js", "shadow-chat.css", "club-views.js", "club-views.css", "club.css", "club-trace.css"]) {
+  for (const file of ["pack.js", "mesh-graph.js", "pack.css", "memory.js", "club.js", "club-model.js", "club-trace.js", "club-debug.js", "shadow-chat.js", "shadow-chat.css", "club-views.js", "club-views.css", "club.css", "club-trace.css"]) {
     assert.ok(assets.includes(file), file);
   }
   assert.equal((await request("/profile.json")).status, 404);

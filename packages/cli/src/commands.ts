@@ -8,6 +8,7 @@ import { replay } from "./trace.js";
 const help = `直接输入消息与 PA 对话。/new 开始新对话。
 /job [--worker 名称] [--key 键] 任务内容    请 PA 安排后台任务
 /jobs                      列出任务
+/mesh                      在 Web 或已绑定的主人私聊查看待审批项
 /show 编号                 查看任务和结果
 /trace [任务编号或轨迹 ID]  回放轨迹，默认显示最近一条
 /trace runtime 名称         按运行时筛选

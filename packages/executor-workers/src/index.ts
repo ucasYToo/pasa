@@ -1,11 +1,14 @@
-import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { meshInstructions, readOnlyWorker } from "./mesh.js";
 import { existingDirectory, prepareWorkerDirectory, workerDirectory } from "./workspace.js";
 export { prepareWorkerDirectory, workerDirectory, workerRoot } from "./workspace.js";
 import { agentInstructions, completedText, corePlugin, parseStartupPrompt, sessionEvent, sessionServiceKey } from "@pasa/core";
 import { Kernel } from "@pasa/kernel";
-import { claudePlugin } from "@pasa/runtime-claude";
-import { codexRuntimePlugin, codexWebWorkerPlugin } from "@pasa/runtime-codex";
-import { deepseekPlugin, deepseekResumeScope } from "@pasa/runtime-deepseek";
+import { claudePlugin, restrictedClaudePlugin } from "@pasa/runtime-claude";
+import { codexRuntimePlugin, codexTextPlugin, codexWebWorkerPlugin } from "@pasa/runtime-codex";
+import { deepseekPlugin, deepseekResumeScope, restrictedDeepseekPlugin } from "@pasa/runtime-deepseek";
 import { echoRuntimePlugin } from "@pasa/runtime-fake-echo";
 import { streamRuntimePlugin } from "@pasa/runtime-fake-stream";
 import { createServiceKey, definePlugin, isWorkerRuntimeOverride, jobExecutorKey, runtimeSelection, type RuntimeSelection, type Job, type PluginContext } from "@pasa/types";
@@ -36,6 +39,8 @@ export interface Worker extends RuntimeSelection {
   timeoutMs: number;
   /** An isolated Codex worker for public lookups. No shared directory or resumable sessions. */
   webSearch?: boolean;
+  /** Local opt-in, scoped to this Worker's Codex sessions. */
+  workspaceWrite?: boolean;
   /** Include this member's completed work in memory review. Defaults to on for regular Workers. */
   memoryReview?: boolean;
 }
@@ -44,9 +49,13 @@ export function workerMemoryReview(worker: Pick<Worker, "webSearch" | "memoryRev
   return !worker.webSearch && worker.memoryReview !== false;
 }
 
+type RestrictedLauncher = { command?: string; provider?: string };
+
 // Change a role without mutating an executing job or opening another runtime.
 export const workerRolesKey = createServiceKey<{
   set(id: string, name: string, instructions: string): void;
+  /** Local bootstrap only. An isolated Worker cannot use the PA's process. */
+  bindRestrictedRuntime?(settings: RestrictedLauncher): void;
   /** Private, per-run guidance. Never included in the roster visible to PA. */
   bindWorkspace?(id: string, read: (runtime?: string) => string): void;
 }>("pasa.workers.roles");
@@ -65,11 +74,12 @@ function config(input: unknown) {
       || row.id === "." || row.id === ".."
       || typeof row.cwd !== "string" || row.cwd.includes("\0") || (row.cwd && !row.cwd.trim())
       || ("webSearch" in row && (typeof row.webSearch !== "boolean" || row.runtime !== "codex"))
+      || ("workspaceWrite" in row && (typeof row.workspaceWrite !== "boolean" || row.runtime !== "codex" || row.webSearch))
       || ("memoryReview" in row && typeof row.memoryReview !== "boolean")
       || (row.webSearch && row.cwd !== "")
       || !Number.isInteger(row.timeoutMs)
       || row.timeoutMs < 0 || row.timeoutMs > 2_147_483_647
-      || Object.keys(row).some(key => !["id", "name", "runtime", "cwd", "instructions", "timeoutMs", "webSearch", "memoryReview", "model", "effort"].includes(key))) {
+      || Object.keys(row).some(key => !["id", "name", "runtime", "cwd", "instructions", "timeoutMs", "webSearch", "workspaceWrite", "memoryReview", "model", "effort"].includes(key))) {
       throw new TypeError("Invalid or duplicate Worker configuration");
     }
     const selection = runtimeSelection(row);
@@ -90,9 +100,13 @@ function config(input: unknown) {
   return { workers, defaultWorker: input.defaultWorker, inheritedSelection, inheritedCwd };
 }
 
-async function startWorker(ctx: PluginContext, worker: Worker): Promise<Kernel> {
+async function startWorker(ctx: PluginContext, worker: Worker, isolated?: RestrictedLauncher): Promise<Kernel> {
   if (worker.runtime === "inherit") throw new Error("Inherited Worker must use the main runtime");
-  const runtime = worker.webSearch ? codexWebWorkerPlugin : runtimes[worker.runtime];
+  const text = isolated && worker.runtime === "codex";
+  const runtime = text ? codexTextPlugin(isolated)
+    : isolated && worker.runtime === "claude" ? restrictedClaudePlugin
+    : isolated && worker.runtime === "deepseek" ? restrictedDeepseekPlugin
+    : worker.webSearch ? codexWebWorkerPlugin : runtimes[worker.runtime];
   const forward = definePlugin({
     manifest: { id: "worker-events", version: "0.1.0", apiVersion: "^1.0.0" },
     setup(child) {
@@ -103,7 +117,8 @@ async function startWorker(ctx: PluginContext, worker: Worker): Promise<Kernel> 
   await kernel.start({
     schemaVersion: 1,
     plugins: [
-      { id: runtime.manifest.id, ...(!worker.webSearch && !worker.runtime.startsWith("fake-") && { config: { cwd: worker.cwd } }) },
+      { id: runtime.manifest.id, ...(!text && !worker.webSearch && !worker.runtime.startsWith("fake-") &&
+        { config: { cwd: worker.cwd, ...isolated } }) },
       { id: "core" },
       { id: "worker-events" },
     ],
@@ -121,6 +136,7 @@ export const workersPlugin = definePlugin({
   setup(ctx, { workers, defaultWorker, inheritedCwd, inheritedSelection }) {
     const parent = ctx.get(sessionServiceKey);
     const paDirectory = resolve(inheritedCwd ?? parent.cwd ?? "");
+    let launcher: RestrictedLauncher = {};
     const children = new Map<string, Promise<Kernel>>();
     // Terminal results and trace events are immutable. Don't replay their tools on every Web refresh.
     const searches = new Map<string, string>();
@@ -155,7 +171,7 @@ export const workersPlugin = definePlugin({
       }
       if (override === (worker.runtime === "inherit" ? parent.runtimeId : worker.runtime)) return worker;
       // The original model and effort belong to another runtime's catalogue.
-      const { model, effort, ...base } = worker;
+      const { model, effort, workspaceWrite, ...base } = worker;
       return { ...base, runtime: override };
     }
 
@@ -178,6 +194,22 @@ export const workersPlugin = definePlugin({
       const id = job.workerId ?? defaultWorker;
       let worker = select(id, job.runtimeOverride);
       const inherited = worker.runtime === "inherit";
+      const effective = inherited ? parent.runtimeId : worker.runtime;
+      const source = job.externalSource;
+      if (source) {
+        if (!source.nodeId || !source.requestId || !["consult", "dispatch"].includes(source.kind) ||
+            !job.workerId || job.runtimeOverride || job.continueFrom || job.retryOf ||
+            (job.cwd && job.cwd !== resolveCwd(id))) {
+          throw new Error("Mesh 来源或工作区不符 / Mesh origin or workspace mismatch");
+        }
+        if (job.permission !== "readOnly" && !(source.kind === "dispatch" && job.permission === "full" && worker.workspaceWrite)) {
+          throw new Error("Mesh 权限不符。请改用 readOnly 或取得可写委托授权 / Mesh permission mismatch. Use readOnly or request write access.");
+        }
+        if (worker.webSearch || !supported(effective) || (job.permission === "readOnly" && (job.sessionId || job.sessionScope))) {
+          throw new Error("此成员不支持本次受限委托或续接 / Unsupported restricted Worker or session resume");
+        }
+      }
+      if (job.permission === "readOnly" && worker.workspaceWrite) worker = { ...worker, workspaceWrite: false };
       const hasDirectory = usesDirectory(worker);
       if (job.cwd && !hasDirectory) throw new Error("当前运行时无法使用原工作目录。");
       function binding(cwd: string) {
@@ -187,7 +219,8 @@ export const workersPlugin = definePlugin({
           ? job.cwd ? [parent.runtimeId, parent.resumeScopeFor?.(cwd) ?? parent.resumeScope, cwd]
             : [parent.runtimeId, parent.resumeScope, ...(cwd && cwd !== paDirectory ? [cwd] : [])]
           : worker.runtime === "deepseek" ? deepseekResumeScope(cwd) : cwd;
-        return JSON.stringify(["worker", id, worker.runtime, location]);
+        return JSON.stringify(["worker", id, worker.runtime, location, ...(worker.workspaceWrite ? ["workspace-write"] : []),
+          ...(source ? ["mesh", source.nodeId, source.requestId, source.kind, job.permission] : [])]);
       }
       // Old unconfigured Workers ran in PA's directory (inherit) or the launcher
       // directory (standalone). Only an existing matching session can reuse it.
@@ -208,11 +241,17 @@ export const workersPlugin = definePlugin({
       if ((job.continueFrom && !job.sessionId && !worker.webSearch) || (job.sessionId && (!resumable || (job.sessionScope !== scope && !legacy)))) {
         throw new Error("Resume this job with its original Worker, runtime and working directory");
       }
-      return { worker, scope, cwd };
+      return { worker, scope, cwd, effective };
     }
 
     const workspaces = new Map<string, (runtime?: string) => string>();
     ctx.provide(workerRolesKey, {
+      bindRestrictedRuntime({ command, provider }) {
+        launcher = {
+          ...(command && { command: command.includes("/") || command.includes(sep) ? resolve(paDirectory, command) : command }),
+          ...(provider && { provider }),
+        };
+      },
       bindWorkspace(id, read) { workspaces.set(id, read); },
       set(id, name, instructions) {
         const worker = workers.get(id) ?? { id, runtime: "inherit", cwd: "", timeoutMs: 0 };
@@ -227,6 +266,7 @@ export const workersPlugin = definePlugin({
         return [...workers.values()].map(worker => ({
           id: worker.id, name: worker.name, instructions: worker.instructions, runtime: worker.runtime,
           ...(worker.webSearch && { capabilities: ["web.search"] }),
+          ...(worker.workspaceWrite && { capabilities: ["workspace.write"] }),
           ...(!workerMemoryReview(worker) && { memoryReview: false }),
         }));
       },
@@ -234,12 +274,12 @@ export const workersPlugin = definePlugin({
       resolveCwd,
       validateRuntime(id, runtime) { select(id, runtime); },
       canContinue(job) {
-        if (job.status !== "succeeded" || !job.workerId || !job.sessionId || !job.sessionScope) return false;
+        if (job.externalSource || job.status !== "succeeded" || !job.workerId || !job.sessionId || !job.sessionScope) return false;
         try { route(job); return true; } catch { return false; }
       },
       canFollowUp(job, history) {
         // An ID can be reassigned. Check the original search, not just today's roster.
-        if (job.status !== "succeeded" || !job.workerId || !workers.get(job.workerId)?.webSearch
+        if (job.externalSource || job.status !== "succeeded" || !job.workerId || !workers.get(job.workerId)?.webSearch
             || job.sessionId || job.sessionScope || job.runtimeOverride || !job.output?.trim()) return false;
         if (searches.get(job.id) === job.traceId) return true;
         const found = history().some(e => e.jobId === job.id && e.traceId === job.traceId && e.actor === "worker"
@@ -252,32 +292,60 @@ export const workersPlugin = definePlugin({
         if (job.cwd) existingDirectory(job.cwd);
       },
       async execute(job, signal, bindSession) {
-        const { worker, scope, cwd } = route(job);
+        const { worker, scope, cwd, effective } = route(job);
+        const isolated = !!job.externalSource && job.permission === "readOnly";
         const deadline = new AbortController();
         const stop = AbortSignal.any([signal, shutdown.signal, deadline.signal]);
         stop.throwIfAborted();
         const timer = worker.timeoutMs > 0 ? setTimeout(() => {
           deadline.abort(new Error(`Worker ${worker.id} timed out after ${worker.timeoutMs} ms`));
         }, worker.timeoutMs) : undefined;
-        async function run() {
-          if (cwd) prepareWorkerDirectory(paDirectory, worker);
-          const service = await sessions({ ...worker, cwd }, scope);
+        let trace: ReturnType<typeof bindSession> | undefined;
+        async function turn(service: typeof parent, request?: string) {
           stop.throwIfAborted();
-          const prompt = job.sessionId && !job.continueFrom
+          const prompt = request ?? (job.sessionId && !job.continueFrom
             ? `继续之前中断的任务。先核对已完成的步骤，避免重复操作。原任务为\n${job.goal}`
-            : job.goal;
+            : job.goal);
+          const instructions = worker.webSearch ? agentInstructions("search", worker.instructions)
+            : agentInstructions("worker", [!job.externalSource && workspaces.get(worker.id)?.(service.runtimeId ?? undefined), worker.instructions].filter(Boolean).join("\n"));
           const events = await service.runTurn(prompt, stop, {
-            ...(worker.runtime === "inherit" && cwd && { cwd }),
+            ...(isolated ? { tools: "none" as const, ephemeral: true } : worker.runtime === "inherit" && cwd ? { cwd } : {}),
+            ...(worker.workspaceWrite && { workspaceWrite: true }),
             ...runtimeSelection(worker, worker.runtime === "inherit" ? inheritedSelection : undefined),
             ...(parent.inspector && { inspector: parent.inspector }),
             ...(job.sessionId && { resumeId: job.sessionId }),
-            instructions: worker.webSearch ? agentInstructions("search", worker.instructions)
-              : agentInstructions("worker", [workspaces.get(worker.id)?.(service.runtimeId ?? undefined), worker.instructions].filter(Boolean).join("\n")),
+            instructions: job.externalSource ? instructions + "\n" + meshInstructions(job, !trace) : instructions,
             onOpen(id) {
-              return bindSession(id, service.resumeScope ? scope : undefined, service.runtimeId ?? undefined);
+              return trace = bindSession(id, !isolated && service.resumeScope ? scope : undefined, service.runtimeId ?? undefined);
             },
           });
+          if (isolated && events.some(event => event.type === "tool")) throw new Error("Unexpected tool during isolated Mesh request");
           return completedText(events);
+        }
+        async function run() {
+          if (!isolated) {
+            if (cwd) prepareWorkerDirectory(paDirectory, worker);
+            // A full job pins its own session scope, but may reuse the Worker process.
+            const key = job.externalSource ? JSON.stringify(["mesh", worker.id, cwd]) : scope;
+            return turn(await sessions({ ...worker, cwd }, key));
+          }
+          if (!supported(effective)) throw new Error("Unsupported restricted Worker");
+          // A read-only shell could still read home directories and private checkouts.
+          // Give the isolated runtime no native tools. The host only handles
+          // bounded structured requests against this member's publication area.
+          const scratch = await mkdtemp(join(tmpdir(), "pasa-mesh-worker-"));
+          try {
+            stop.throwIfAborted();
+            const child = await startWorker(ctx, { ...worker, runtime: effective, cwd: scratch },
+              worker.runtime === "inherit" ? launcher : {});
+            try {
+              const service = child.get(sessionServiceKey);
+              return await readOnlyWorker(job, cwd, !worker.cwd, stop, prompt => turn(service, prompt), async event => {
+                if (trace) await ctx.emit(sessionEvent, { turnId: trace.spanId, trace, event });
+              });
+            }
+            finally { await child.stop(); }
+          } finally { await rm(scratch, { recursive: true, force: true }); }
         }
         // A shared runtime may still be booting when this particular job times out.
         let abort!: () => void;

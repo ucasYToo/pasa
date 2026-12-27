@@ -1,7 +1,7 @@
 import { t, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
 import { channels, channelPeers } from "./channels.js";
-import { clubRequest, clubPath, panePath, localPath, normalizedJobId, displayId } from "./club-model.js";
+import { clubRequest, clubPath, panePath, localPath, normalizedJobId, displayId, workerRef } from "./club-model.js";
 import { avatarKey, portrait } from "./crew.js";
 import { renderSchedules } from "./schedules.js";
 
@@ -183,7 +183,7 @@ export function taskRows(ctx) {
   const rows = [
     ...triggers.values(),
     ...jobs.map(job => ({
-      type: "job", id: job.id, title: job.goal, owner: members.get(job.workerId) || job.workerId || t("未记录", "Not recorded"), source: job,
+      type: "job", id: job.id, title: job.goal, owner: members.get(job.workerId) || workerRef(job.workerId, ctx.data) || t("未记录", "Not recorded"), source: job,
       stamp: job.updatedAt, runtime: runtimes.get(job.id) ?? job.runtimeOverride, scheduled: scheduled.has(job.traceId),
       trace: job.traceId ? { traceId: job.traceId } : { jobId: job.id },
     })),
@@ -500,7 +500,7 @@ function createTasks() {
       revision = nextRevision;
       for (const item of rows) {
         const id = item.source.workerId;
-        if (id && !members.has(id)) members.set(id, id);
+        if (id && !members.has(id)) members.set(id, item.owner);
       }
       const workerId = ctx.taskId?.startsWith("worker/") && ctx.taskId.slice("worker/".length);
       // Settings can arrive after a deep link. Keep the filter even for an empty or retired member.
@@ -622,6 +622,66 @@ function jobLink({ id, workerId, member, progress, avatar }) {
   return link;
 }
 
+// Only the owner console gets this projection. One durable receipt is one row
+// even when assessment, dispatch and release all wake the PA separately.
+export function meshMessages(data) {
+  const inputs = new Map((data.paInputs || []).filter(m => m.kind === "mesh" && m.mesh?.requestId && m.mesh.phase !== "release")
+    .map(m => [m.mesh.requestId, m]));
+  const jobs = new Map((data.jobs || []).filter(j => j.externalSource).map(j => [j.id, j]));
+  return (data.meshInbox || []).map(item => {
+    const id = item.requestId;
+    const local = inputs.get(id);
+    const job = jobs.get(item.jobId);
+    const bound = job && job.traceId === item.traceId && job.externalSource.requestId === id &&
+      job.externalSource.nodeId === item.nodeId;
+    const matched = local?.traceId === item.traceId && local?.mesh?.type === (item.capability === "worker" ? "dispatch" : "consult");
+    const body = item.goal || (matched && local.text) || (bound && job.goal);
+    const released = item.status === "succeeded" && ["allow", "pa", "owner", "shared"].includes(item.releaseDecision);
+    const answer = released && (bound ? job.report?.text : matched && local.mesh.reply);
+    return { id, role: "mesh", channel: "mesh", peer: item.name, linkId: item.nodeId, at: item.receivedAt,
+      text: body || "", traceId: item.traceId, jobIds: bound ? [job.id] : [], mesh: item,
+      ...(answer && { answer }), status: ["rejected", "expired", "revoked", "failed"].includes(item.status) ? "failed" : "received" };
+  });
+}
+
+function meshMessage(message, linked, inspect) {
+  const item = message.mesh;
+  const dispatch = item.capability === "worker";
+  const kind = dispatch ? t("外部任务", "External task") : item.capability === "draft" ?
+    t("外部文稿请求", "External draft request") : t("外部咨询", "External consultation");
+  const access = { allow: t("直接受理", "Direct intake"), pa: t("PA 判断", "PA discretion"), owner: t("主人审批", "Owner approval") };
+  const reply = { allow: t("直接回复", "Direct reply"), pa: t("PA 判断外发", "PA reviews reply"), owner: t("主人审核外发", "Owner reviews reply") };
+  const stages = {
+    reviewing: t("PA 评估中", "PA assessing"), running: t("处理中", "Processing"),
+    pending: item.awaitingRelease ? t("回复待审核", "Reply awaiting review") : t("请求待审批", "Request awaiting approval"),
+    succeeded: t("回复已放行", "Reply released"),
+    rejected: item.releaseDecision === "rejected" ? t("回复未发送", "Reply withheld") : t("请求被拒绝", "Request declined"),
+    revoked: t("已撤销", "Revoked"), expired: t("已过期", "Expired"),
+  };
+  const mode = item.status === "pending" ? "ready" : item.status === "succeeded" ? "done" :
+    message.status === "failed" ? "failed" : item.status;
+  const source = el("bdi", "", message.peer);
+  source.title = item.nodeId;
+  const meta = box("pp-message-meta", el("strong", "", source), text("pp-source", "Mesh"),
+    text("pp-status pp-blue", kind), el("time", "", time(message.at)), status(mode, stages[item.status]));
+  const permitted = { pa: t("PA 已放行", "Released by PA"), owner: t("主人已放行", "Released by owner"),
+    allow: t("直接回复", "Direct reply"), shared: t("已核对共享原文", "Verified quote") };
+  const scope = [access[item.accessMode], item.permission && (item.permission === "full" ? t("完整权限", "Full") : t("只读", "Read-only")),
+    permitted[item.releaseDecision] || reply[item.replyMode]].filter(Boolean).join(" · ");
+  const activity = el("a", "pp-link pp-inspect", item.status === "pending" ? t("去审核", "Review") : t("协作记录", "Activity"), icon("arrow"));
+  activity.href = "#mesh/" + item.requestId;
+  const body = box("pp-message-body", meta, box("pp-mesh-card",
+    message.text ? el("p", "pp-text", message.text) : muted(t("仅保留来访摘要", "Only visit metadata is available")),
+    message.answer && el("details", "pp-mesh-answer", el("summary", "", t("查看 PA 回复", "View PA reply")),
+      el("p", "pp-text", message.answer)),
+    box("pp-message-meta", scope && muted(scope), activity, item.authorizedBy &&
+      action([icon("traces"), t("轨迹", "Trace")], () => inspect({ traceId: item.traceId }), "pp-link pp-inspect"))));
+  if (linked.length) body.append(box("pp-job-links", linked.map(jobLink)));
+  const row = el("article", "pp-message pp-mesh", box("pp-avatar", icon("mesh")), body);
+  row.dataset.request = item.requestId;
+  return row;
+}
+
 function createChat() {
   let ctx;
   let replaced;
@@ -632,7 +692,7 @@ function createChat() {
   let messages = [];
   let jobs = new Map();
   const count = muted("");
-  const channel = options(t("全部渠道", "All channels"), channels, filter);
+  const channel = options(t("全部渠道", "All channels"), { ...channels, mesh: "Mesh" }, filter);
   const peer = options(t("全部对方", "All contacts"), {}, filter);
   const query = search(t("搜索消息、任务编号或轨迹 ID", "Search messages, task IDs or trace IDs"), filter);
   const failed = el("input");
@@ -678,7 +738,7 @@ function createChat() {
   palette.hidden = true;
   const commands = action([icon("slash"), t("快捷指令", "Commands")], () => showCommands(palette.hidden), "pp-shortcuts");
   commands.setAttribute("aria-expanded", "false");
-  for (const [cmd, label] of [["/job ", t("委托主 Agent 安排任务", "Ask PA to delegate a task")], ["/watch ", t("关注文件", "Watch a file")], ["/remember ", t("保存记忆", "Save to memory")], ["/jobs", t("查看任务", "View tasks")], ["/help", t("全部指令", "All commands")]]) {
+  for (const [cmd, label] of [["/job ", t("委托主 Agent 安排任务", "Ask PA to delegate a task")], ["/watch ", t("关注文件", "Watch a file")], ["/remember ", t("保存记忆", "Save to memory")], ["/jobs", t("查看任务", "View tasks")], ["/mesh", t("查看 Mesh 待审批项", "Review Mesh requests")], ["/help", t("全部指令", "All commands")]]) {
     palette.append(action([el("code", "", cmd), label], () => fill(cmd), "pp-command"));
   }
   const info = text("pp-route", "");
@@ -787,7 +847,7 @@ function createChat() {
     }
     content.append(m.quiet && !m.text ? muted(t("本轮未返回正文", "No text returned this turn")) : m.status === "pending" && !m.text
       ? box("pp-thinking", t("Pasa 正在回复", "Pasa is replying"), text("", "…"))
-      : m.role === "pa" && !m.text.includes("~~~") && !m.text.includes("`")
+      : m.role === "pa" && m.kind !== "system" && !m.text.includes("~~~") && !m.text.includes("`")
         ? replyText(m.text) : el("p", "pp-bubble pp-text", m.text));
     if (linked.length) content.append(box("pp-job-links", linked.map(jobLink)));
     if (m.suggestedReplies?.length) {
@@ -806,7 +866,7 @@ function createChat() {
     const exactJob = normalizedJobId(searchText);
     const matches = messages.filter(m => (!channel.value || channel.value === m.channel) &&
       (!peer.value || peer.value === m.peer) && (!failed.checked || m.status === "failed") &&
-      (exactJob ? m.jobIds?.includes(exactJob) : !searchText || m.text.toLowerCase().includes(searchText) || m.traceId?.toLowerCase().includes(searchText)
+      (exactJob ? m.jobIds?.includes(exactJob) : !searchText || m.text.toLowerCase().includes(searchText) || m.answer?.toLowerCase().includes(searchText) || m.traceId?.toLowerCase().includes(searchText)
         || m.jobIds?.some(id => id.toLowerCase().includes(searchText))));
     const welcomeMode = !messages.length && !isFiltered();
     if (welcomeMode) greeting.textContent = ctx.data.bootstrap !== true
@@ -847,7 +907,7 @@ function createChat() {
       const fingerprint = JSON.stringify([m, traceId, original?.text, linked, ahead]);
       let item = nodes.get(key);
       if (item?.fingerprint !== fingerprint) {
-        const node = messageItem(m, traceId, original, linked, ahead);
+        const node = m.role === "mesh" ? meshMessage(m, linked, ctx.inspect) : messageItem(m, traceId, original, linked, ahead);
         if (item?.node.isConnected) item.node.replaceWith(node);
         item = { fingerprint, node };
         nodes.set(key, item);
@@ -874,12 +934,16 @@ function createChat() {
       const avatar = m.role === "pa" || m.role === "shadow" ? roleAvatar(ctx.current?.active, m.role) : undefined;
       return { ...m, avatar, peer, text: command ? command.text : m.text };
     });
+    if (ctx.data.meshInbox?.length) {
+      messages.push(...meshMessages(ctx.data));
+      messages.sort((a, b) => a.at - b.at);
+    }
     const members = ctx.current?.active?.workers || [];
     const names = new Map(members.map(w => [w.id, w.name]));
     const faces = new Map(members.map((w, i) => [w.id, avatarKey(w, i)]));
     jobs = new Map((ctx.data.jobs || []).map(job => [job.id, {
       avatar: faces.get(job.workerId), workerId: job.workerId,
-      id: job.id, member: names.get(job.workerId) || job.workerId || t("成员未记录", "Worker not recorded"), progress: jobProgress(job),
+      id: job.id, member: names.get(job.workerId) || workerRef(job.workerId, ctx.data) || t("成员未记录", "Worker not recorded"), progress: jobProgress(job),
     }]));
     const step = ctx.data.bootstrapStep || "welcome";
     const member = members.find(w => w.id === ctx.data.bootstrapWorkerId);

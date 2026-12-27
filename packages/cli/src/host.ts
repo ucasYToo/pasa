@@ -138,9 +138,11 @@ export function snapshot(kernel: Kernel, plugins: readonly string[], dailyMemory
   const executor = kernel.get(jobExecutorKey);
   const jobs = kernel.get(jobStoreKey).list().map(original => {
     const { key, sessionScope, ...job } = original;
-    return { ...job, canContinue: executor.canContinue?.(original) ?? false,
-      ...(executor.canFollowUp?.(original, () => kernel.get(traceStoreKey).list({ jobId: job.id })) && { canFollowUp: true }),
-      ...(job.status === "failed" && { output: "执行失败，请检查本机运行状态。" }) };
+    return { ...job, canContinue: !job.externalSource && (executor.canContinue?.(original) ?? false),
+      ...(!job.externalSource && executor.canFollowUp?.(original, () => kernel.get(traceStoreKey).list({ jobId: job.id })) && { canFollowUp: true }),
+      ...(job.status === "failed" && { output: job.workerId?.startsWith("pack.")
+        ? "未收到对方答复，请在 Mesh 查看状态。 / No reply received. Check Mesh for details."
+        : "执行失败，请检查本机运行状态。" }) };
   });
   return {
     jobs, dailyMemoryTime,

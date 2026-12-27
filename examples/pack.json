@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "assistant" },
+    { "id": "core" },
+    { "id": "executor-local" },
+    { "id": "runtime-fake-echo", "config": { "demo": true } },
+    { "id": "store-sqlite", "config": { "path": ".pasa/pack-demo.sqlite" } }
+  ]
+}

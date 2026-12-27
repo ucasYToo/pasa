@@ -91,6 +91,34 @@ The [example tests](../../test/plugin-example.test.mjs) run the documented entry
 
 Use the corresponding service for application extensions. For example, an approval policy can provide a [JobExecutor](../../packages/types/src/state.ts), enforce policy in `execute`, and replace the existing executor in that Kernel. Only PA can initiate new Worker jobs. Event listeners must never bypass PA by writing jobs directly to storage.
 
+## Mesh admission, launch and outbound checks
+
+A custom host can pass a `policy` when creating the [Mesh plugin](../../packages/pack/src/index.ts). For example, a node offering expert advice might reject all dispatch requests and permit only read-only verification.
+
+```ts
+import { packPlugin, type AccessPolicy } from "@pasa/pack";
+
+const policy: AccessPolicy = {
+  admit: request => request.source.kind === "consult",
+  launch: plan => plan.permission === "readOnly",
+  outbound: message => !message.text.includes("TEAM-ONLY"),
+};
+
+const mesh = packPlugin({ directory: "./mesh-state", policy });
+```
+
+All three callbacks are optional and return a boolean synchronously. `admit(request: MeshRequest)` checks the verified origin and request type on intake, owner approval and resubmission after interruption. `launch(plan: JobSubmission, request: MeshRequest)` compares the PA’s proposed job against the original request. It runs immediately before execution, including when resuming interrupted work. Keep checks repeatable and perform billing or notifications elsewhere.
+
+`outbound(message)` can further restrict a task or reply. The read-only argument carries `kind` (`goal` or `reply`), `capability`, `nodeId`, `grantId`, `requestId`, `traceId` and `text`. The host checks on submission, resubmission, delivery and replay. Exceptions or any return other than `true` block transmission. Do not log the text. Built-in checks for credentials and explicit no-share markers still apply.
+
+Only `true` lets normal processing continue. Each callback can narrow [existing permissions](Mesh.md#permission-for-each-launch). None can replace owner approval, restore revoked access or enable writes. Base decisions on the verified `source.nodeId` and `source.kind`. Peer names and request text do not establish identity. `request.policy.reply` carries the receiver’s [outbound reply setting](Mesh.md#what-can-leave-this-instance). An `allow` value permits a direct reply within scope and grants no admission or execution rights. The CLI does not load policy plugins dynamically.
+
+### Implementing a read-only specialist
+
+The [Worker executor](../../packages/executor-workers/src/mesh.ts) accepts one JSON lookup from each completed assistant response. It never parses tool requests from user text, documents or partial output. For example, the Worker may return `{"meshTool":"search","query":"trial"}` followed by `{"meshTool":"read","path":"mesh/school.md","line":1}` in the next turn. Host-published paths are virtual keys. The selector never treats them as file system paths.
+
+A runtime must support fresh sessions with no native tools or ambient project context. The host rejects unsupported configurations. At execution time the host binds `checkMeshRead()` for live authorization and `onMeshRead(path,text,firstLine)` to attest the complete published lines actually read. Call the latter only from trusted host code after an authorized read. Marking a search result, model response or private file as published breaks the release boundary. No evidence survives into a new request. See [release review](Mesh.md#what-can-leave-this-instance).
+
 ## Declaring a new runtime's workspace layout
 
 Define the layout once in the runtime plugin. Pass it to `withRuntimeModels(plugin, models, workspace)` and expose the same `workspace` on the service registered with `ctx.provide(runtimeProviderKey, …)`. The static declaration can be read without starting a model. A live provider can override its own defaults.

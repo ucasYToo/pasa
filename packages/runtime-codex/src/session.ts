@@ -11,7 +11,7 @@ export class CodexSession implements RuntimeSession {
     readonly id: string,
     private readonly server: AppServer,
     private readonly release: () => void | Promise<void>,
-    private readonly searchOnly = false,
+    private readonly isolated: false | "search" | "text" | "direct" = false,
     readonly effectiveInstructions?: string,
     readonly selection: RuntimeSelection = {},
     private readonly resident = false,
@@ -35,7 +35,7 @@ export class CodexSession implements RuntimeSession {
     const messages = this.server.watch(threadId, watching.signal);
     const start = this.server.request("turn/start", {
       threadId, input: [{ type: "text", text: turn.text }],
-      ...(this.searchOnly && { environments: [] }),
+      ...(this.isolated && { environments: [] }),
       ...selection,
     });
     let ready!: () => void;
@@ -75,14 +75,16 @@ export class CodexSession implements RuntimeSession {
         if (params.threadId !== threadId || turnId !== started.id) continue;
         if (method === "turn/started") {
           ready();
-        } else if (!this.searchOnly && method === "item/agentMessage/delta" && params.delta && !interruption) {
+        } else if ((!this.isolated || this.isolated === "direct") && method === "item/agentMessage/delta" && params.delta && !interruption) {
           yield { type: "text", text: params.delta };
         } else if (method === "thread/tokenUsage/updated" && params.tokenUsage?.last) {
           yield { type: "usage", usage: params.tokenUsage.last };
         } else if (method === "item/completed" || method === "item/started") {
           const { item } = params;
-          if (this.searchOnly && item) {
-            if (!["userMessage", "agentMessage", "reasoning", "webSearch", "contextCompaction"].includes(item.type)) {
+          if (this.isolated && item) {
+            if (!["userMessage", "agentMessage", "reasoning", "contextCompaction"].includes(item.type)
+                && !(this.isolated === "search" && item.type === "webSearch")) {
+              if (this.isolated !== "search") throw new Error("Unexpected tool in isolated Codex text session");
               throw new Error("联网查询出现未经允许的工具或事件，已停止。");
             }
             if (method === "item/completed" && item.type === "webSearch"
@@ -105,7 +107,10 @@ export class CodexSession implements RuntimeSession {
           if (status !== "completed" && status !== "interrupted") {
             throw new Error(params.turn?.error?.message ?? `Codex turn ended with status ${status}`);
           }
-          if (this.searchOnly && status === "completed" && (!searched || !finalAnswer?.trim())) {
+          if (this.isolated === "text" && status === "completed" && !finalAnswer?.trim()) {
+            throw new Error("Missing isolated Codex reply");
+          }
+          if (this.isolated === "search" && status === "completed" && (!searched || !finalAnswer?.trim())) {
             throw new Error("Codex 未完成公开检索或未返回最终答复。");
           }
           if (status === "completed" && finalAnswer !== undefined) yield { type: status, finalAnswer };
@@ -115,7 +120,7 @@ export class CodexSession implements RuntimeSession {
       }
     } catch (error) {
       // A lost one-shot search process cannot interrupt other queued Workers.
-      if (this.searchOnly && error instanceof RuntimeUnavailableError) {
+      if (this.isolated === "search" && error instanceof RuntimeUnavailableError) {
         throw new Error("本次联网查询连接中断，未能核实结果。");
       }
       if (!watching.signal.aborted || !(error instanceof Error) || error.name !== "AbortError") throw error;

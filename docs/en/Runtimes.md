@@ -42,7 +42,7 @@ For custom launch parameters, edit the runtime plugin entry in the startup templ
 
 | Plugin | Invocation | PA and Workers |
 | --- | --- | --- |
-| `runtime-codex` | Codex app-server | Independent threads. See the [README](../../README.md#state-and-recovery) for filesystem policy. |
+| `runtime-codex` | Codex app-server | Independent threads. Read-only by default. You can [enable workspace writes](Workers.md#codex-workspace-writes) for an individual Codex Worker. |
 | `runtime-claude` | Claude Code with `--print --output-format stream-json` | PA can disable tools. Workers request only Read, Glob and Grep. |
 | `runtime-deepseek` | DeepSeek Harness with `dsh --profile sdk` | PA can disable tools. Workers request read, read_image, glob and grep with the read-only preset. |
 

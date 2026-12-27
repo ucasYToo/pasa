@@ -8,6 +8,10 @@ export const readKey = job => job.traceId + "/" + job.id + "/" + job.createdAt;
 export const isUnread = (job, seen) => finished.has(job.status) && !seen.has(readKey(job));
 export const latestAt = job => job.deliveredAt || job.updatedAt || job.createdAt;
 export const displayId = id => id.replace(/^j(?=\d+$)/, "#");
+export const isPack = id => /^pack\.[a-f0-9]{32}$/.test(id);
+// Peers never enter the editable local Worker roster.
+export const workerRef = (id, data) => isPack(id)
+  ? "Mesh · " + (data?.meshNames?.[id] || data?.packNames?.[id] || id.slice(5, 13)) : id;
 export function normalizedJobId(query) {
   const match = /^[j#](\d+)$/i.exec(query.trim());
   return match ? "j" + match[1] : undefined;
@@ -16,10 +20,65 @@ export function normalizedJobId(query) {
 export function clubRequest(line) {
   const m = /^\/job --worker ([\w.-]+)(?: --runtime ([\w.-]+))? (?:--new|--continue (j\d+)) (?:-- )?([\s\S]+)$/.exec(line);
   if (m) return { member: m[1], override: m[2], parent: m[3], text: m[4] };
+  const remote = /^\/job --worker (pack\.[a-f0-9]{32}) (?:-- |(?!--))([\s\S]+)$/.exec(line);
+  if (remote) return { member: remote[1], text: remote[2] };
+}
+
+// The PA directory uses the arrival time, never a later approval or delivery.
+// Do not copy the goal or any unreleased reply into an inbox preview.
+export function meshPreview(inbox, chatAt = 0) {
+  let latest;
+  for (const entry of inbox || []) {
+    if (entry.receivedAt > (latest?.receivedAt ?? chatAt)) latest = entry;
+  }
+  if (!latest) return;
+  const kind = latest.capability === "worker" ? tr("外部任务", "External task")
+    : latest.capability === "draft" ? tr("外部文稿请求", "External draft request") : tr("外部咨询", "External consultation");
+  return { preview: (latest.name || "Mesh") + " · " + kind, at: latest.receivedAt };
+}
+
+const receipts = {
+  pending: tr("等待对方主人审批", "Awaiting the peer owner’s approval"),
+  reviewing: tr("对端 PA 判断中", "Peer PA reviewing"),
+  rejected: tr("对方已拒绝", "Declined by peer"),
+  revoked: tr("授权已撤销", "Access revoked"),
+  expired: tr("已过期", "Expired"),
+  running: tr("对端处理中", "Processing on peer"),
+  interrupted: tr("连接中断", "Connection interrupted"),
+  busy: tr("对方繁忙，请稍后恢复原任务", "Peer busy. Resume this task later."),
+  cancelling: tr("取消中", "Cancelling"),
+  cancelled: tr("已取消", "Cancelled"),
+  failed: tr("未收到对方答复", "No reply received"),
+};
+
+// Project only sender-visible access. Neither another node's settings nor its
+// runtime session belong in Club. A replacement invitation has a fresh ID.
+function remoteMember(peer) {
+  const { workerId: id, nodeId, name, capability, workerName, policy, status, expiresAt } = peer;
+  const dispatch = capability === "worker";
+  const title = dispatch ? workerName || "Worker" : capability === "draft" ? tr("文本文件", "Text file") : "PA";
+  const access = policy?.[dispatch ? "dispatch" : "consult"];
+  const expired = expiresAt > 0 && expiresAt <= Date.now();
+  const available = peer.available === true && status === "online" && !expired && ["allow","pa","owner"].includes(access);
+  return {
+    id, name: name + " · " + title, runtime: "pack",
+    avatar: dispatch ? undefined : capability === "draft" ? "researcher_rollie" : "orbit",
+    mesh: { nodeId, name, title, capability, status, access, available, expired,
+      write: dispatch && !!peer.workspaceWrite, reply: policy?.reply ?? "owner" },
+  };
 }
 
 // Use the same plan for the visible mode and the request sent to PA.
 export function clubPlan(worker, previous, override) {
+  if (worker.runtime === "pack") {
+    if (override) throw new Error(tr("运行时由对方配置。", "The remote node controls the runtime."));
+    const capability = worker.mesh?.capability;
+    const label = capability === "consult" ? tr("经 PA 咨询", "Ask via PA") :
+      capability === "draft" ? tr("经 PA 请求文件", "Request file via PA") : tr("经 PA 委托", "Delegate via PA");
+    return { label, note: previous
+      ? tr("这是一条新请求。只填写本次需要分享的背景，不会续接对端会话。", "This is a new request. Include only the context you want to share. It won’t resume a remote session.")
+      : tr("本机 PA 会把你的请求交给对端 PA。请只填写可分享的内容。", "Your PA will send the request to the other PA. Include only what you want to share.") };
+  }
   if (override) {
     if (worker.webSearch) throw new Error(tr("联网成员仅支持独立的 Codex 查询。", "Web search requires an isolated Codex session."));
     return { label: tr("临时切换 · 新会话", "New session · Override"), note: previous && tr("本次将新开会话，不带上轮对话。选回第一项可取消临时切换。", "This starts a new session without the previous conversation. Select the first option to keep the current runtime.") };
@@ -47,14 +106,15 @@ export function clubPlan(worker, previous, override) {
 
 export function clubCommand(worker, previous, override, text) {
   const { parent } = clubPlan(worker, previous, override);
+  if (worker.mesh && !worker.mesh.available) throw new Error(tr("对端暂不可用。", "Peer unavailable."));
   return "/job --worker " + worker.id + (override ? " --runtime " + override : "")
-    + (parent ? " --continue " + parent : " --new") + (text.trim().startsWith("--") ? " -- " : " ") + text.trim();
+    + (worker.mesh ? "" : parent ? " --continue " + parent : " --new") + (text.trim().startsWith("--") ? " -- " : " ") + text.trim();
 }
 
 // A continuation is bound to the original session's directory. A new session
 // sends only an explicit pick, never the displayed default or a previous path.
 export function clubDirectory(worker, previous, draft, mainRuntime, workspaces) {
-  if (worker.webSearch) return;
+  if (worker.webSearch || worker.runtime === "pack") return;
   const { parent } = clubPlan(worker, previous, draft.runtime);
   const runtime = draft.runtime || (parent && previous.runtimeOverride) || worker.runtime;
   const effective = runtime === "inherit" ? mainRuntime : runtime;
@@ -126,6 +186,14 @@ export function clubMembers(settings, data, seen) {
     return entry;
   }
   settings.workers.forEach((w, i) => add(w, i));
+  if (data.meshPeers) for (const peer of data.meshPeers) {
+    if (!isPack(peer.workerId) || list.has(peer.workerId) || !["consult", "worker", "draft"].includes(peer.capability)) continue;
+    const worker = remoteMember(peer);
+    add(worker, parseInt(worker.id.slice(-2), 16), !worker.mesh.available);
+  }
+  else for (const id of data.meshWorkers || data.packWorkers || []) {
+    if (isPack(id) && !list.has(id)) add({ id, name: workerRef(id, data), runtime: "pack" }, list.size);
+  }
   const replies = new Map(), requests = new Map(), byRequest = new Map();
   for (const m of data.messages) {
     if (m.channel === "web" && m.role === "pa" && m.replyTo) byRequest.set(m.replyTo, m);
@@ -141,16 +209,23 @@ export function clubMembers(settings, data, seen) {
     return thread;
   }
   const committed = new Set();
+  const outgoing = new Map((data.meshOutgoing || []).map(task => [task.jobId + "/" + task.traceId, task]));
   // Require a parent. Siblings and retries may share a trace or provider ID.
   for (const job of [...data.jobs].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))) {
     if (!job.workerId) continue;
-    const entry = list.get(job.workerId) || add({ id: job.workerId, name: job.workerId }, list.size, true);
+    const remote = isPack(job.workerId);
+    const receipt = remote && outgoing.get(job.id + "/" + job.traceId);
+    const peerName = receipt && [receipt.name, receipt.workerName].filter(Boolean).join(" · ");
+    const entry = list.get(job.workerId) || add(remote
+      ? { id: job.workerId, name: peerName || workerRef(job.workerId, data), runtime: "pack" }
+      : { id: job.workerId, name: job.workerId }, list.size, true);
     const parent = index.get(job.continueFrom);
     const thread = parent?.entry === entry ? parent.thread : start(entry, job.id, job.goal);
     index.set(job.id, { entry, thread });
     committed.add(job.traceId);
     const request = requests.get(job.traceId);
-    thread.turns.push({ job, request, reply: replies.get(job.traceId + "/" + job.id) });
+    const status = receipt && Object.hasOwn(receipts, receipt.status) && receipts[receipt.status];
+    thread.turns.push({ job, request, reply: replies.get(job.traceId + "/" + job.id), ...(status && { remoteStatus: status }) });
     thread.jobs.push(job);
     thread.at = Math.max(thread.at, latestAt(job));
     if (isUnread(job, seen)) { thread.unread++; entry.unread++; }
@@ -161,7 +236,8 @@ export function clubMembers(settings, data, seen) {
   for (const request of data.messages) {
     if (request.role !== "user" || request.channel !== "web" || committed.has(request.traceId)) continue;
     const parsed = clubRequest(request.text);
-    const entry = parsed && list.get(parsed.member);
+    const entry = parsed && (list.get(parsed.member) || (isPack(parsed.member) &&
+      add({ id: parsed.member, name: workerRef(parsed.member, data), runtime: "pack" }, list.size, true)));
     if (!entry) continue;
     const parent = index.get(parsed.parent);
     const thread = parent?.entry === entry ? parent.thread : start(entry, "ask-" + request.id, parsed.text);
@@ -174,15 +250,17 @@ export function clubMembers(settings, data, seen) {
     for (const t of entry.sessions) {
       const at = turn => turn.request?.at ?? turn.job.createdAt;
       t.turns.sort((a, b) => at(a) - at(b));
-      const { job, reply } = t.turns.at(-1);
-      t.preview = job?.report?.text || job?.output || reply?.text || job?.goal || t.title;
+      const { job, reply, remoteStatus } = t.turns.at(-1);
+      t.preview = job?.report?.text || remoteStatus || job?.output || reply?.text || job?.goal || t.title;
       t.busy = t.jobs.some(j => j.status === "running");
       t.waiting = !job && (!reply || reply.status === "pending");
       t.active = t.busy || t.waiting || t.jobs.some(j => j.status === "queued");
       t.latest = t.jobs.at(-1);
     }
   }
-  return [...list.values()].sort((a, b) => (b.sessions[0]?.at || 0) - (a.sessions[0]?.at || 0));
+  return [...list.values()].filter(m => m.worker.mesh?.access !== "deny" || m.sessions.length)
+    .sort((a, b) => Number(isPack(a.worker.id)) - Number(isPack(b.worker.id))
+      || (b.sessions[0]?.at || 0) - (a.sessions[0]?.at || 0));
 }
 
 // Filter whole threads so a match in a follow-up always reopens its original session.
@@ -216,7 +294,8 @@ export function clubTarget(hash) {
     const target = clubRoute(value);
     if (target.tab === "debug") target.tab = "trace";
     if (!target.id) return primary("pa");
-    return { role: "worker", ...target, tab: tabs.has(target.tab) ? target.tab : "chat" };
+    return { role: "worker", ...target,
+      tab: tabs.has(target.tab) && (!isPack(target.id) || target.tab === "trace") ? target.tab : "chat" };
   }
   if (name === "club-search" || name === "traces") return primary("search", name === "traces" ? "trace" : "chat");
   if (name === "chat") return primary("pa");

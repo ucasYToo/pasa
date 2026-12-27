@@ -9,12 +9,37 @@ function itemCount(goal: string) {
   return list.split(/[,，、]/).filter(item => item.trim()).length;
 }
 
-// Only the temporary preview opts in. Keep the literal echo contract for
-// ordinary plugin users, and never show the host envelope as a chat message.
-function preview(turn: RuntimeTurn): RuntimeEvent | undefined {
+function consult(goal: string, draft = false) {
+  const count = itemCount(goal);
+  const zh = /\p{Script=Han}/u.test(goal);
+  if (draft && count === undefined) return;
+  if (count === undefined) return zh ? "离线试用仅演示清单计数。" : "This offline demo only supports item counts.";
+  return zh ? `演示完成。清单里一共有 ${count} 项。` : `Demo complete. I counted ${count} items in your list.`;
+}
+
+function reportFor(goal: string, count: number) {
+  return /\p{Script=Han}/u.test(goal) ? `演示完成。清单里一共有 ${count} 项。点开轨迹可以查看派活、清点和复核过程。`
+    : `Demo complete. I counted ${count} items in your list. Open Trace to see the handoff and review.`;
+}
+
+// Demonstration profiles and ephemeral Workers support one offline exercise.
+// Ordinary plugin callers still get the literal echo.
+function preview(turn: RuntimeTurn, lookup = false): RuntimeEvent | undefined {
   if (!turn.trace || !("actor" in turn.trace)) return;
   const actor = turn.trace.actor;
   if (actor === "worker") {
+    if (lookup) {
+      if (itemCount(turn.text) !== undefined)
+        return { type: "completed", finalAnswer: JSON.stringify({ meshTool: "read", path: "memory/notes/mesh.md" }) };
+      if (!turn.text.startsWith("{")) return;
+      try {
+        const { goal, meshResults } = JSON.parse(turn.text);
+        const count = typeof goal === "string" && itemCount(goal);
+        if (typeof count === "number" && meshResults?.length === 1)
+          return { type: "completed", finalAnswer: String(count) };
+      } catch { /* Unsupported offline exercise. */ }
+      return;
+    }
     const count = itemCount(turn.text);
     if (count !== undefined) return { type: "completed", finalAnswer: String(count) };
   }
@@ -33,14 +58,17 @@ function preview(turn: RuntimeTurn): RuntimeEvent | undefined {
   }
   if (turn.text.startsWith("{")) {
     const data = JSON.parse(turn.text);
+    if (actor === "pa" && data.mesh?.phase) return fakeDecision(turn, consult);
     if (typeof data?.goal === "string") {
       const count = itemCount(data.goal);
-      if (count !== undefined && data.workerResult === String(count)) {
+      if (count !== undefined) {
         const zh = /\p{Script=Han}/u.test(data.goal);
+        const report = reportFor(data.goal, count);
+        // A local Worker returns a number. A paired PA returns its own reviewed answer.
+        if (data.workerResult !== String(count) && data.workerResult !== report && data.workerResult !== consult(data.goal)) return;
         const text = actor === "shadow"
           ? zh ? `我核对了清单，确实有 ${count} 项。` : `I checked the list and confirmed the count of ${count}.`
-          : zh ? `演示完成。清单里一共有 ${count} 项。点开轨迹可以查看派活、清点和复核过程。`
-            : `Demo complete. I counted ${count} items in your list. Open Trace to see the handoff and review.`;
+          : report;
         return { type: "completed", structuredReply: { outcome: "done", text } };
       }
       if (data.workerResult !== "echo: " + data.goal) return;
@@ -83,7 +111,7 @@ export const echoRuntimePlugin = definePlugin({
       async detect() {
         return stopped ? null : { interrupt: false, resume: false };
       },
-      async open() {
+      async open(options) {
         if (stopped) throw new Error("Echo runtime has stopped");
         let closed = false;
         let busy = false;
@@ -94,7 +122,8 @@ export const echoRuntimePlugin = definePlugin({
             if (busy) throw new Error("Session already has an active turn");
             busy = true;
             try {
-              const decision = !signal?.aborted && (demo ? preview(turn) : fakeDecision(turn));
+              const decision = !signal?.aborted && (demo || options?.ephemeral
+                ? preview(turn, !!options?.ephemeral && options.tools === "none") : fakeDecision(turn, consult));
               if (decision) return yield decision;
               if (!signal?.aborted) yield { type: "text", text: `echo: ${turn.text}` };
               yield { type: signal?.aborted || closed ? "interrupted" : "completed" };

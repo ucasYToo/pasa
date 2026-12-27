@@ -107,6 +107,30 @@ test("WeChat forwards complete owner text only, preserving int64 IDs and the ori
   assert.equal((await stream.next()).done, true);
 });
 
+test("WeChat offers a copyable Mesh command only in the owner's private chat", async t => {
+  const { channel, address } = await start(t);
+  assert.equal(channel.capabilities.privateOwner, true);
+  const command = "/mesh allow aabbcc112233";
+  const item_list = [text(command)];
+  const calls = mock(t, ({ url }, n) => url.endsWith("/sendmessage") ? { ret: 0 } : n > 1 ? { ret: -14 } : { msgs: [
+    incoming(1, { item_list, from_user_id: "stranger" }),
+    incoming(2, { item_list, group_id: "group" }),
+    incoming(3, { item_list, to_user_id: "another" }),
+    incoming(4, { item_list }),
+  ] });
+  const accepted = [];
+  const input = channel.receive(AbortSignal.timeout(3000), undefined, message => accepted.push(message.id));
+  assert.equal((await input.next()).value.text, command);
+  assert.deepEqual(accepted, ["4"]);
+  await input.return();
+  await channel.send(address, { text: "Mesh", suggestedReplies: [{ label: "允许本次", text: command }] });
+  const sent = calls[1].body.msg;
+  assert.equal(sent.to_user_id, config.ownerId);
+  assert.equal(sent.context_token, "PRIVATE_4");
+  assert.equal(sent.item_list[0].type, 1);
+  assert.ok(sent.item_list[0].text_item.text.endsWith(command));
+});
+
 test("WeChat persists cursors and reply contexts by bot and owner, skips duplicates and cancels polls", async t => {
   const dir = await mkdtemp(join(tmpdir(), "pasa-wechat-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

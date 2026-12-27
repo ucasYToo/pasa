@@ -100,7 +100,7 @@ interface HarnessFrame {
 
 // The SDK profile supports Desktop login. The standalone sdk-minimal profile
 // uses an API key and a persistent unrestricted shell, so don't use it here.
-function overlay({ options }: Request) {
+function overlay({ options }: Request, restricted: boolean) {
   const disabled = [
     "tool-plugin-manager", "session-log-deepseek", "session-title-llm", "plugin-package-inventory-deepseek",
     "session-telemetry-otel", "tool-bash", "tool-pwsh", "tool-jobs", "agent-instructions", "skill-filesystem",
@@ -110,6 +110,13 @@ function overlay({ options }: Request) {
     "schedule", "skill-office",
   ];
   if (options.tools === "none") disabled.push("tool-fs", "tool-fs-search");
+  // The SDK requires its native registry even for zero tools. Block the
+  // providers, local file references and plugin management instead.
+  if (restricted) disabled.push(
+    "attachment-local", "file-reference-local", "deliverable-file-references", "file-upload",
+    "plugin-manager", "hmr", "typert-gateway", "remote-access", "shell-env",
+    "tool-registry-ptc", "creation-recommendations", "plugin-recommendations", "action-cards",
+  );
   return [
     ...disabled.map(id => ({ id, disabled: true })),
     ...(options.tools === "none" ? [] : [{ id: "tool-fs", config: { write: false, edit: false, applyPatch: false } }]),
@@ -241,7 +248,7 @@ const workspace = {
   entry: "AGENTS.md", skillRoots: [".dsh/skills", ".agents/skills"], discovery: "disabled", instructionField: "personaPrefix",
 } as const;
 
-export const deepseekPlugin = withRuntimeModels(definePlugin({
+const createDeepseekPlugin = (restricted: boolean) => withRuntimeModels(definePlugin({
   manifest: {
     id: "runtime-deepseek",
     version: "0.1.0",
@@ -249,7 +256,9 @@ export const deepseekPlugin = withRuntimeModels(definePlugin({
     provides: { [runtimeProviderKey]: "1.0.0" },
   },
   schema: { parse: parseConfig },
-  setup(ctx, config) {
+  setup(ctx, parsed) {
+    const config: Config = restricted ? { ...parsed, textOnly: true, environmentKeys: parsed.provider === "deepseek-account"
+      ? ["DSH_HOME"] : ["DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"] } : parsed;
     const scope = (cwd: string) => deepseekResumeScope(cwd, config.provider);
     type Role = "pa" | "shadow";
     const residents = new Map<Role, Harness>();
@@ -268,7 +277,7 @@ export const deepseekPlugin = withRuntimeModels(definePlugin({
       const role = request.options.residentRole ?? "pa";
       const main = residents.get(role);
       const launcher = sessionConfig(config, request.options);
-      const patch = overlay(request);
+      const patch = overlay(request, restricted);
       const settings = JSON.stringify([launcher.cwd, request.options.model ?? flash, request.options.effort, patch]);
       // Both the persona and the SDK initialize route live for a process.
       // Resume the same conversation in a new process if either changes.
@@ -310,3 +319,6 @@ export const deepseekPlugin = withRuntimeModels(definePlugin({
     });
   },
 }), deepseekModels, workspace);
+
+export const deepseekPlugin = createDeepseekPlugin(false);
+export const restrictedDeepseekPlugin = createDeepseekPlugin(true);

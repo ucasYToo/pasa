@@ -41,7 +41,7 @@ function checkArchive(archive) {
   assert.ok(entries.length === files.length && entries.every(row => row.startsWith("-")), "Expected regular files only");
   const plugins = new Set([...Object.keys(dependencies), "@pasa/testkit", "@pasa/runtime-process", "qrcode-generator"]);
   for (const id of plugins) assert.ok(inventory.has("package/node_modules/" + id + "/package.json"), "Missing " + id);
-  const examples = ["codex", "claude", "deepseek", "echo", "stream", "local", "team", "team-en", "demo"].map(name => "package/examples/" + name + ".json");
+  const examples = ["codex", "claude", "deepseek", "echo", "stream", "local", "team", "team-en", "demo", "pack"].map(name => "package/examples/" + name + ".json");
   for (const example of examples) assert.ok(inventory.has(example), "Missing " + example);
   assert.ok(inventory.has("package/node_modules/qrcode-generator/dist/qrcode.mjs"));
   const assets = new Set();
@@ -82,6 +82,27 @@ function checkArchive(archive) {
   assert.ok(!sensitive.test(tar("-xOzf", archive)), "Possible credential or personal home path in archive");
   console.log("Archive OK · %s · %d files", version, files.length);
   return assets;
+}
+
+async function checkHub() {
+  const child = spawn(bin, ["hub", "--port", "0"], {
+    cwd: temp, env, stdio: ["ignore", "pipe", "inherit"], timeout: 15000, killSignal: "SIGKILL",
+  });
+  const exited = once(child, "exit");
+  try {
+    const [line] = await Promise.race([
+      once(createInterface({ input: child.stdout }), "line"),
+      exited.then(() => { throw new Error("Mesh hub exited before startup"); }),
+    ]);
+    const address = /^Pasa Hub · (127\.0\.0\.1:\d+)$/.exec(line)?.[1];
+    assert.ok(address, "Expected a loopback hub");
+    // Never print this credential, even if the assertion fails.
+    assert.ok(/^pasahub1\.[\w-]+$/.test(run(bin, ["hub", "code", address])), "Expected a hub join code");
+    console.log("Mesh hub OK · local registry and join code");
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
 }
 
 async function checkWeb(assets) {
@@ -126,7 +147,7 @@ async function checkWeb(assets) {
     assert.match(output, /演示完成.*3 项/);
     assert.doesNotMatch(output, /system-reminder|PASA_ACTIONS|workerResult/);
     const types = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png", svg: "image/svg+xml", ico: "image/x-icon" };
-    const required = new Set(["index.html", "login.html"]);
+    const required = new Set(["index.html", "login.html", "mesh-graph.js"]);
     for (const file of required) {
       assert.ok(assets.has(file), "Missing asset: " + file);
       const response = await get(file === "index.html" ? "/" : "/" + file);
@@ -227,6 +248,7 @@ try {
   console.log("Offline install and CLI OK · fake-stream · job j1 recovered");
   assert.match(run(bin, ["--help"]), /pasa --demo/);
   assert.match(run(bin, ["--help", "zh"]), /使用说明/);
+  await checkHub();
   // Check the installed demo cannot start a configured account before running it.
   const demo = JSON.parse(profile("runtime-fake-echo", ":memory:", { id: "channel-web", config: { port: 0 } }));
   demo.plugins.find(item => item.id === "runtime-fake-echo").config = { demo: true };

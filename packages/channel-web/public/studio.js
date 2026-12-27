@@ -1,6 +1,6 @@
 import { t as tr, locale } from "./i18n.js";
 import { roleAvatar } from "./avatars.js";
-import { clubPath, clubRequest, displayId, normalizedJobId } from "./club-model.js";
+import { clubPath, clubRequest, displayId, normalizedJobId, workerRef } from "./club-model.js";
 import { activeJobsTable, settingsHint, summarize } from "./admin.js";
 import { avatarKey } from "./crew.js";
 
@@ -99,7 +99,7 @@ function history(ctx, jobs) {
   return div("history-grid", list(tr("最近任务", "Recent tasks"), "tasks/list", jobs.slice(0, 4).map(j => {
     const i = team.findIndex(w => w.id === j.workerId);
     return link(jobPath(j), i < 0 ? icon("bot") : portrait(team[i], i),
-      div("grow", excerpt(j.goal), hint([j.id.replace(/^j(?=\d+$)/, "#"), team[i]?.name || j.workerId].filter(Boolean).join(" · "))),
+      div("grow", excerpt(j.goal), hint([j.id.replace(/^j(?=\d+$)/, "#"), team[i]?.name || workerRef(j.workerId, data)].filter(Boolean).join(" · "))),
       ctx.status(ctx.jobProgress(j)), hint(clock(j.updatedAt)));
   }), tr("还没有结束的任务", "No completed tasks yet")),
   list(tr("近期对话", "Recent chats"), "chat", messages.map(m => {
@@ -190,6 +190,7 @@ export function jumpEntries({ pages, symbols, data, current }) {
   };
   const aliases = {
     settings: "settings model effort debug cwd 工作目录 设置 推理强度",
+    mesh: "Pack Tailscale LAN discovery peer pair invite approval 网络 审批 局域网 节点 邀请 配对 发现 委托",
     network: "password remote access port host HTTPS proxy 密码 登录 远程访问 代理 监听",
     channels: "IM WeChat Telegram Feishu Lark bot 微信 飞书 消息渠道",
     observation: "hooks 本地任务 采集 Codex Claude DSH DeepSeek", service: "npm autostart start at login 登录自启动 开机自启动 升级 关闭",
@@ -207,7 +208,7 @@ export function jumpEntries({ pages, symbols, data, current }) {
   for (const to of favorites) page(to, tr("常用入口", "Shortcuts"));
   const jobs = [...data.jobs].sort((a, b) => b.updatedAt - a.updatedAt).map(j => ({
     to: jobPath(j), title: j.goal, jobId: j.id, icon: "tasks", group: tr("最近任务", "Recent tasks"),
-    detail: [displayId(j.id), workers.get(j.workerId) || j.workerId].filter(Boolean).join(" · "),
+    detail: [displayId(j.id), workers.get(j.workerId) || workerRef(j.workerId, data)].filter(Boolean).join(" · "),
   }));
   entries.push(...jobs.slice(0, 3));
   team.forEach((worker, index) => entries.push({ to: clubPath(worker.id), title: worker.name, group: "Worker",
