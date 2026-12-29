@@ -45,4 +45,10 @@ npm run check:release
 
 在干净源码目录中执行 `npm run check:release -- --release .pasa/releases/public`，保留通过验收的公开安装包。这个命令使用 `pack:release`，只对独立安装包移除 npm 私有标记并声明公开访问。两种构建都会核对 MIT 许可、第三方声明和安装包 README。用 `npm publish <安装包路径> --dry-run --ignore-scripts` 预演。
 
-取得明确发布授权后，将这份归档发布到 npm 并回下载核对文件。在上游仓库推送新的正式版附注标签（如 `v0.1.1`）时，附注单独一行写 `SHA256 ` 和安装包的 64 位小写十六进制摘要。[GitHub 发布工作流](../.github/workflows/release.yml)核对 npm 下载包的摘要后，将同一文件与 `SHA256SUMS` 附到对应发行版。工作流不持有 npm 发布凭据。
+[发布工作流](../.github/workflows/release.yml)通过 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 发布 `pasa-cli`。包设置绑定 GitHub 仓库 `ucasYToo/pasa` 和文件 `release.yml`，环境名留空，允许 `npm publish`。保留账号双重验证，GitHub 无需保存 npm 令牌。工作流文件更新到 `main` 时仅运行测试、打包预演和 OIDC 身份验证。
+
+1. 取得明确发布授权，在 `main` 上提交并推送通过检查的改动。同步更新根目录的 `package.json` 和 `package-lock.json` 版本号，准备中英文版本说明。
+2. 在该提交上创建并推送新的 `vX.Y.Z` 正式版标签。**推送标签即触发公开发布**。标签必须与根版本一致，指向 `main` 历史中的提交。无需手写摘要或在本机发布。
+3. 在 [Actions](https://github.com/ucasYToo/pasa/actions/workflows/release.yml) 查看结果。工作流重新测试并验收独立安装包，用 OIDC 发布该文件，从 npm 下载后核对 SHA-256，再将安装包和 `SHA256SUMS` 附到 GitHub Release。若发布后中断，选择 **Re-run failed jobs** 复用原构建。已有同版本包时，只有字节完全一致才能继续。
+
+往期版本说明见 [0.2.0](Release-Notes-0.2.0.md)、[0.1.1](Release-Notes-0.1.1.md) 和 [0.1.0](Release-Notes-0.1.0.md)。

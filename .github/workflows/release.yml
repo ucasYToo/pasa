@@ -1,16 +1,139 @@
-name: GitHub release
+name: Release
+
 on:
   push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
     tags: ['v*.*.*']
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    if: github.event.created && github.repository == 'ucasYToo/pasa'
+  build:
+    if: github.repository == 'ucasYToo/pasa' && !github.event.deleted && (github.ref == 'refs/heads/main' || github.event.created)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      has_notes: ${{ steps.pack.outputs.has_notes }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify stable tag, main history and package identity
+        id: tag
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const pkg = require('./package.json');
+          const lock = require('./package-lock.json');
+          assert.equal(pkg.name, 'pasa');
+          assert.equal(pkg.private, true);
+          assert.equal(pkg.repository.url, 'git+https://github.com/ucasYToo/pasa.git');
+          assert.match(pkg.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+          if (process.env.GITHUB_REF_TYPE === 'tag') assert.equal(process.env.GITHUB_REF_NAME, 'v' + pkg.version);
+          assert.equal(lock.version, pkg.version);
+          assert.equal(lock.packages[''].version, pkg.version);
+          require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + pkg.version + '\n');
+          NODE
+      - name: Test, build and verify installed package
+        id: pack
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          if [[ -f "docs/Release-Notes-$VERSION.md" && -f "docs/en/Release-Notes-$VERSION.md" ]]; then
+            echo 'has_notes=true' >> "$GITHUB_OUTPUT"
+          fi
+          npm ci --no-audit --no-fund
+          npm test
+          npm run check:release -- --release "$RUNNER_TEMP"
+          archive="$RUNNER_TEMP/pasa-cli-$VERSION.tgz"
+          npm publish "$archive" --dry-run --offline --ignore-scripts
+          echo "sha256=$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/pasa-cli-${{ steps.tag.outputs.version }}.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Check the npm binding when this file changes, without publishing anything.
+  check-trust:
+    if: github.repository == 'ucasYToo/pasa' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Verify OIDC exchange and discard the short-lived token
+        shell: bash
+        run: |
+          jwt=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm%3Aregistry.npmjs.org" | jq -er .value)
+          curl -fsS --data '' -H "Authorization: Bearer $jwt" \
+            https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/pasa-cli \
+            | jq -e '.token_type == "oidc" and (.token | length > 0)' >/dev/null
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      - name: Publish the verified archive via npm trusted publishing
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          file="pasa-cli-$VERSION.tgz"
+          [[ "$GITHUB_REF_NAME" == "v$VERSION" && "$SHA256" =~ ^[a-f0-9]{64}$ ]] || exit 1
+          git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF" "$GITHUB_REF^{}" | cut -f1 | grep -Fx "$GITHUB_SHA"
+          printf '%s  %s\n' "$SHA256" "$file" | sha256sum -c -
+          tar -xOzf "$file" package/package.json | jq -e --arg v "$VERSION" '
+            .name == "pasa-cli" and .version == $v and
+            .repository.url == "git+https://github.com/ucasYToo/pasa.git" and
+            (.publishConfig == {access: "public"})'
+          # A retry may find the version already published. Only accept identical bytes.
+          url="https://registry.npmjs.org/pasa-cli"
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url/$VERSION")
+          case "$status" in
+            200) curl -fsS --retry 3 "$url/-/$file" | cmp "$file" - ;;
+            404) npm publish "./$file" --access public --provenance --ignore-scripts ;;
+            *) echo "Unexpected npm registry response: $status" >&2; exit 1 ;;
+          esac
+
+  release:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - name: Verify and attach the exact npm archive
         shell: bash
@@ -18,20 +141,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          HAS_NOTES: ${{ needs.build.outputs.has_notes }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${TAG#v}"
           file="pasa-cli-$version.tgz"
-          ref="$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')"
-          gh api "repos/$GH_REPO/git/tags/$ref" > tag.json
-          [[ "$ref" == "$COMMIT" || "$(jq -r '.object.sha' tag.json)" == "$COMMIT" ]]
-          digest="$(jq -r '.message' tag.json | sed -n 's/^SHA256 //p')"
-          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
-          printf '%s  %s\n' "$digest" "$file" > SHA256SUMS
-          curl --fail --retry 4 --retry-all-errors --output "$file" "https://registry.npmjs.org/pasa-cli/-/$file"
-          sha256sum --check SHA256SUMS
+          printf '%s  %s\n' "$SHA256" "$file" > SHA256SUMS
+          curl --fail --retry 6 --retry-all-errors --output "$file" "https://registry.npmjs.org/pasa-cli/-/$file"
+          sha256sum -c SHA256SUMS
           base="https://github.com/$GH_REPO/blob/$TAG/docs"
           cat > notes.md <<EOF
           Pasa coordinates a primary agent, Shadow and background Workers. Follow each handoff in Pasa Club.
@@ -40,6 +157,9 @@ jobs:
 
           初次体验可用 \`pasa --demo\`，无需登录。使用真实 Codex 时，在独立工作目录运行 \`pasa --web\`，从概览进入对话引导。
 
-          [Release notes]($base/en/Release-Notes-$version.md) · [中文说明]($base/Release-Notes-$version.md) · [npm](https://www.npmjs.com/package/pasa-cli/v/$version)
+          [npm](https://www.npmjs.com/package/pasa-cli/v/$version)
           EOF
+          if [[ "$HAS_NOTES" == true ]]; then
+            echo "[Release notes]($base/en/Release-Notes-$version.md) · [中文说明]($base/Release-Notes-$version.md)" >> notes.md
+          fi
           gh release create "$TAG" "$file" SHA256SUMS --verify-tag --title "Pasa $TAG" --notes-file notes.md
