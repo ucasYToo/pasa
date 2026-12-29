@@ -2,6 +2,7 @@ import { t, locale, errorText } from "./i18n.js";
 import { channels as channel, channelDestinations, channelSummary } from "./channels.js";
 import { attachTurn, turnPanel } from "./club-debug.js";
 import { clubPath, localPath, localGroups, workerRef } from "./club-model.js";
+import { webhookInputs } from "./webhooks.js";
 
 const fmt = (at, date = false) => at == null ? t("未记录", "Not recorded") : new Date(at).toLocaleString(locale, {
   ...(date && { month: "2-digit", day: "2-digit" }), hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
@@ -132,7 +133,7 @@ function info(ctx, fields) {
 const notice = { auto: t("按需通知", "As needed"), always: t("必须通知", "Always notify"), quiet: t("静默执行", "Silent") };
 function paInputs(data, traces) {
   const bySpan = new Map((data.paInputs || []).map(m => [m.spanId, m]));
-  const inputs = new Map();
+  const inputs = webhookInputs(data, traces);
   for (const e of traces) {
     if (e.actor !== "pa" || e.phase !== "started") continue;
     const scheduled = e.operation === "schedule";
@@ -183,11 +184,12 @@ export function requestSteps({ messages, jobs, inputs = [] }) {
     const title = m.role === "user" ? t("用户消息", "User message") : m.role === "shadow" ? t("影子提醒", "Shadow alert")
       : m.kind === "report" ? t("PA 最终回复", "PA final reply") : m.kind === "retry" ? t("PA 回复 · 再次派发", "PA reply · Reassigned")
       : m.kind === "startup" ? t("PA 启动问候", "PA startup greeting") : m.kind === "reminder" ? t("PA 处理提醒", "PA handles an alert")
+      : m.kind === "webhook" ? t("PA 处理 Webhook", "PA handles a webhook")
       : dispatch ? t("PA 回复 · 派发任务", "PA reply · Task assigned") : m.kind === "schedule" ? t("PA 处理定时任务", "PA handles a schedule") : t("PA 回复", "PA reply");
     if (dispatch) for (const id of ids) assigned.add(id);
-    if (m.kind === "report") for (const id of ids) sent.add(id);
+    if (m.kind === "report" || m.kind === "webhook") for (const id of ids) sent.add(id);
     if (m.kind === "retry") for (const [parent, child] of retries) if (ids.includes(child)) sent.add(parent);
-    const order = m.role === "user" ? 0 : m.kind === "retry" ? 4 : m.kind === "report" ? 9 : 1;
+    const order = m.role === "user" ? 0 : m.kind === "retry" ? 4 : m.kind === "report" || m.kind === "webhook" ? 9 : 1;
     add("message-" + m.id, m.at, m.role, title, m.text, ids, order, { status: m.status, dispatch, quiet: m.quiet });
   }
   for (const job of jobs) {
@@ -799,6 +801,13 @@ export function paTimeline(data, traces, focus, history = false) {
   const inputs = new Map(messages.filter(m => m.role === "user").map(m => [m.traceId, m]));
   for (const [id, root] of roots) {
     if (!belongs(id) || root.actor !== "user" || root.plugin === "mesh") continue;
+    if (root.plugin === "webhook") {
+      const m = inbound.get(root.spanId);
+      add(root, "user", "Webhook", m?.text || t("外部事件正文未保留", "External event not retained"), {
+        source: m?.name, state: null, spanId: root.spanId,
+      });
+      continue;
+    }
     const input = inputs.get(id);
     add(input || root, "user", t("用户", "User"), input?.text || t("原消息未保留", "Original message not retained"), { source: channel[input?.channel], state: null });
   }
@@ -810,7 +819,7 @@ export function paTimeline(data, traces, focus, history = false) {
   const seen = new Set();
   for (const m of messages) {
     if (m.role !== "pa" || (!m.text && m.status === "pending")) continue;
-    if (m.kind === "report" || m.kind === "retry") {
+    if (m.kind === "report" || m.kind === "retry" || m.kind === "webhook") {
       for (const id of m.jobIds || []) seen.add(m.kind === "retry" ? jobs.get(id)?.retryOf : id);
     }
     add(m, "pa", m.kind === "startup" ? t("报到", "Greeting") : t("回复", "Reply"), m.text || (m.quiet ? t("本轮未返回正文", "No text returned this turn") : ""), {
@@ -890,7 +899,8 @@ export function paTimeline(data, traces, focus, history = false) {
             at: start.occurredAt, key: "opinion-" + start.id, state: null, duration: null, source: t("核实", "Verify"),
           });
         }
-        const why = meshRoots.has(e.parentSpanId) ? t("处理 Mesh 来信", "Handle Mesh request") : verified ? t("核实后答复", "Reply after verification") : {
+        const why = inbound.get(e.parentSpanId)?.kind === "webhook" ? t("处理 Webhook", "Handle webhook")
+          : meshRoots.has(e.parentSpanId) ? t("处理 Mesh 来信", "Handle Mesh request") : verified ? t("核实后答复", "Reply after verification") : {
           "job.report": t("整理任务回报", "Prepare task report"), "pa.start": t("生成启动问候", "Generate startup greeting"), "memory.daily": t("整理当日记忆", "Review daily memory"),
           schedule: t("处理定时消息", "Handling scheduled message"), "shadow.brief": t("判断影子提醒", "Assess Shadow alert"),
         }[parent?.operation] ?? (e.parentSpanId === roots.get(e.traceId).spanId ? t("回复用户", "Reply to user") : t("核实后答复", "Reply after verification"));
@@ -1007,7 +1017,7 @@ export function renderPaHistory(root, ctx) {
     const response = related.find(s => s.kind === "pa" && s.at >= turn.at);
     card.append(div("block-title", el("h2", "", turn.text), hint(day(turn.at) + " " + time(turn.at))),
       div("pa-request", hint(paMetrics(turn.usage) || t("本轮未报告用量", "Usage not reported for this turn")),
-        input && el("h3", "", input.kind === "schedule" ? input.source : t("关联用户消息", "Related user message")), input && el("p", "", input.text),
+        input && el("h3", "", input.kind === "schedule" ? input.source : input.label === "Webhook" ? "Webhook" : t("关联用户消息", "Related user message")), input && el("p", "", input.text),
         report && el("h3", "", t("Worker 回报 · ", "Worker report · ") + turn.jobId), report && el("p", "", report.text),
         advice && el("h3", "", t("影子提醒", "Shadow alert")), advice && el("p", "", advice.text),
         response && el("h3", "", response.quiet ? t("静默回复 · 未通知", "Silent reply · No notification") : t("实际回复", "Actual reply")), response && el("p", "", response.text),

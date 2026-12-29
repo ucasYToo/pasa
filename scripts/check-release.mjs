@@ -1,3 +1,4 @@
+import { checkWebhooks } from "./webhook-smoke.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -255,6 +256,8 @@ try {
   assert.deepEqual(JSON.parse(readFileSync(join(app, "examples/demo.json"), "utf8")), demo);
   await checkWeb(assets);
   await checkLogin();
+  await checkWebhooks(bin);
+  console.log("Installed Webhooks OK · signed CI, PA, Shadow, read-only Worker and persistent deduplication");
   if (output !== temp) console.log("Verified archive:", archive);
   console.log("Local release check passed. Nothing was published.");
 } finally {

@@ -4,6 +4,7 @@ import { channels, channelPeers } from "./channels.js";
 import { clubRequest, clubPath, panePath, localPath, normalizedJobId, displayId, workerRef } from "./club-model.js";
 import { avatarKey, portrait } from "./crew.js";
 import { renderSchedules } from "./schedules.js";
+import { createWebhooks, webhookInputs } from "./webhooks.js";
 
 // Mounted once. Incremental state updates leave the editable controls in place.
 function el(tag, cls, ...children) {
@@ -106,11 +107,10 @@ function status(value, label) {
   return text("pp-status pp-" + (tone[value] || "grey"), label || statuses[value] || value || t("未知", "Unknown"));
 }
 
-const taskTypes = { job: t("后台任务", "Background tasks"), trigger: t("定时与唤醒", "Schedules & wake-ups"), local: t("本地会话", "Local sessions"), check: t("异步核实", "Verification") };
-const rowTypes = { job: t("后台任务", "Task"), trigger: t("定时与唤醒", "Trigger"), local: t("本地会话", "Session"), check: t("异步核实", "Check") };
+const taskTypes = { job: t("后台任务", "Background tasks"), trigger: t("触发记录", "Triggers"), local: t("本地会话", "Local sessions"), check: t("异步核实", "Verification") };
+const rowTypes = { job: t("后台任务", "Task"), trigger: t("触发记录", "Trigger"), local: t("本地会话", "Session"), check: t("异步核实", "Check") };
 const unavailable = {
   approval: [t("待确认", "Approvals"), t("当前未接入确认插件。等待输入的本机会话可在「本地会话」中查看。", "No approval plugin is connected. See Local sessions for sessions waiting for input.")],
-  webhook: ["Webhook", t("当前版本未开放通过 Webhook 触发任务。", "This version does not support tasks triggered by webhooks.")],
 };
 const priority = { running: 0, pending: 1, "waiting-input": 1, queued: 2, ready: 2, interrupted: 3 };
 
@@ -159,20 +159,22 @@ export function taskRows(ctx) {
   const members = new Map((ctx.current?.active?.workers || []).map(w => [w.id, w.name]));
   const span = e => JSON.stringify([e.traceId, e.spanId]);
   const inputs = new Map((ctx.data.paInputs ?? []).filter(m => m.kind === "schedule").map(m => [span(m), m.name]));
+  const hooks = webhookInputs(ctx.data, ctx.traces);
   const triggers = new Map();
   for (const e of ctx.traces) {
     const pa = e.actor === "pa" && e.operation === "schedule";
     if (pa) scheduled.add(e.traceId);
     // A Shadow wake can also come from a manual local session. Never guess a rule ID.
-    if (!e.parentSpanId && (pa || (e.actor === "shadow" && e.operation === "shadow.wake"))) {
+    const hook = e.plugin === "webhook" && e.operation === "message" && hooks.get(e.spanId);
+    if (!e.parentSpanId && (hook || pa || (e.actor === "shadow" && e.operation === "shadow.wake"))) {
       const key = span(e);
       const name = inputs.get(key);
       const status = e.phase === "started" ? "running" : e.phase;
       const createdAt = triggers.get(key)?.source.createdAt ?? e.occurredAt;
       triggers.set(key, {
-        type: "trigger", id: e.spanId, title: pa ? (name ? t("定时任务 · ", "Schedule · ") + name : t("PA 定时任务", "PA schedules")) : t("影子唤醒", "Shadow wake-up"),
-        owner: pa ? "PA" : t("影子", "Shadow"), runtime: e.runtime, stamp: e.occurredAt, trace: { traceId: e.traceId },
-        source: { actor: e.actor, traceId: e.traceId, status, createdAt, durationMs: e.durationMs, channel: pa ? "schedule" : "shadow" },
+        type: "trigger", id: e.spanId, title: hook ? hook.title : pa ? (name ? t("定时任务 · ", "Schedule · ") + name : t("PA 定时任务", "PA schedules")) : t("影子唤醒", "Shadow wake-up"),
+        owner: pa || hook ? "PA" : t("影子", "Shadow"), runtime: e.runtime, stamp: e.occurredAt, trace: { traceId: e.traceId },
+        source: { actor: hook ? "pa" : e.actor, traceId: e.traceId, status, createdAt, durationMs: e.durationMs, channel: hook ? "webhook" : pa ? "schedule" : "shadow" },
       });
     }
     if (e.jobId && e.runtime && e.actor === "worker" && (e.operation === "runtime.turn" || !runtimes.has(e.jobId))) {
@@ -270,7 +272,7 @@ function createTasks() {
   const filters = search(t("搜索任务、编号、运行时或工作区", "Search tasks, IDs, runtimes or workspaces"), filter);
   const state = options(t("全部状态", "All statuses"), Object.fromEntries(Object.entries(statuses).filter(([k]) => k !== "received")), filter);
   const worker = options(t("全部 Worker", "All Workers"), {}, filter);
-  const sources = { ...channels, schedule: t("定时任务", "Scheduled task"), local: t("本机观察", "Local observer"), shadow: "Shadow", unknown: t("未记录", "No source") };
+  const sources = { ...channels, webhook: "Webhook", schedule: t("定时任务", "Scheduled task"), local: t("本机观察", "Local observer"), shadow: "Shadow", unknown: t("未记录", "No source") };
   const sourceFilter = options(t("全部来源", "All sources"), sources, filter);
   const reset = action(t("重置", "Reset"), () => {
     filters.value = state.value = worker.value = sourceFilter.value = type = "";
@@ -332,8 +334,10 @@ function createTasks() {
   const plans = box("pp-plans");
   const records = box("pp-surface", tabs, picker, toolbar, table, alternate, pages);
   const planTab = Object.assign(el("a", "", icon("tune"), t("任务设置", "Schedules")), { href: "#tasks" });
+  const hookTab = Object.assign(el("a", "", icon("plugins"), "Webhook"), { href: "#tasks/webhook" });
+  let hooks;
   const recordTab = Object.assign(el("a", "", icon("list"), t("运行记录", "Run history")), { href: "#tasks/list" });
-  const nav = el("nav", "pp-task-nav", planTab, recordTab);
+  const nav = el("nav", "pp-task-nav", planTab, hookTab, recordTab);
   nav.setAttribute("aria-label", t("任务中心", "Tasks"));
   const panel = box("pp-panel pp-tasks",
     box("pp-title", el("h1", "", t("任务中心", "Tasks")), nav, total, box("pp-spacer"), open),
@@ -353,7 +357,7 @@ function createTasks() {
     paint();
   }
   const origin = item => item.type === "local" ? "local" : item.type === "check" ? "shadow"
-    : item.scheduled ? "schedule" : item.source.channel || "unknown";
+    : item.scheduled ? "schedule" : item.source.externalSource?.kind === "webhook" ? "webhook" : item.source.channel || "unknown";
   function command(label, value) {
     return action(label, async event => {
       const b = event.currentTarget;
@@ -464,18 +468,25 @@ function createTasks() {
     number.textContent = `${page} / ${last}`;
     count.textContent = t(`共 ${matches.length} 项`, "{0} total", matches.length);
   }
-  return { panel, hasDraft: () => !!goal.value.trim(), update(context) {
+  return { panel, hasDraft: () => !!goal.value.trim() || hooks?.hasDraft(), update(context) {
     const settingsChanged = ctx?.current !== context.current || ctx?.scheduleBusy !== context.scheduleBusy
       || ctx?.loadError !== context.loadError || JSON.stringify(ctx?.data.patrol) !== JSON.stringify(context.data.patrol);
     ctx = context;
     const changed = route !== location.hash;
     route = location.hash;
     const settings = ["#tasks", "#tasks/schedule", "#tasks/heartbeat"].includes(route);
+    const webhook = route === "#tasks/webhook";
     plans.hidden = !settings;
-    records.hidden = settings;
-    total.hidden = settings || !total.textContent;
-    (settings ? planTab : recordTab).setAttribute("aria-current", "page");
-    (settings ? recordTab : planTab).removeAttribute("aria-current");
+    records.hidden = settings || webhook;
+    total.hidden = records.hidden || !total.textContent;
+    for (const tab of nav.children) tab.removeAttribute("aria-current");
+    (settings ? planTab : webhook ? hookTab : recordTab).setAttribute("aria-current", "page");
+    if (webhook && !hooks) {
+      hooks = createWebhooks(ctx);
+      panel.append(hooks.panel);
+    }
+    if (hooks) hooks.panel.hidden = !webhook;
+    if (webhook) { hooks.refresh(); return; }
     if (ctx.assignTask) {
       if (form.hidden) open.click();
       else goal.focus();
@@ -627,7 +638,7 @@ function jobLink({ id, workerId, member, progress, avatar }) {
 export function meshMessages(data) {
   const inputs = new Map((data.paInputs || []).filter(m => m.kind === "mesh" && m.mesh?.requestId && m.mesh.phase !== "release")
     .map(m => [m.mesh.requestId, m]));
-  const jobs = new Map((data.jobs || []).filter(j => j.externalSource).map(j => [j.id, j]));
+  const jobs = new Map((data.jobs || []).filter(j => j.externalSource && j.externalSource.kind !== "webhook").map(j => [j.id, j]));
   return (data.meshInbox || []).map(item => {
     const id = item.requestId;
     const local = inputs.get(id);
@@ -692,7 +703,7 @@ function createChat() {
   let messages = [];
   let jobs = new Map();
   const count = muted("");
-  const channel = options(t("全部渠道", "All channels"), { ...channels, mesh: "Mesh" }, filter);
+  const channel = options(t("全部渠道", "All channels"), { ...channels, mesh: "Mesh", webhook: "Webhook" }, filter);
   const peer = options(t("全部对方", "All contacts"), {}, filter);
   const query = search(t("搜索消息、任务编号或轨迹 ID", "Search messages, task IDs or trace IDs"), filter);
   const failed = el("input");
@@ -824,7 +835,7 @@ function createChat() {
     const remote = user && m.channel && m.channel !== "web";
     const name = remote ? m.peer || t("未提供姓名", "Name unavailable") : names[m.role] || m.role;
     const platform = channels[m.channel] || t("未知渠道", "Unknown channel");
-    const kind = { schedule: t("定时任务", "Scheduled task"), startup: t("启动问候", "Startup greeting"), reminder: t("影子提醒", "Shadow alert") }[m.kind];
+    const kind = { webhook: "Webhook", schedule: t("定时任务", "Scheduled task"), startup: t("启动问候", "Startup greeting"), reminder: t("影子提醒", "Shadow alert") }[m.kind];
     const meta = box("pp-message-meta", el("strong", "", name),
       kind && text("pp-status pp-blue", kind),
       !m.quiet && text("pp-source", remote ? " · " + platform : platform + " · " + (m.peer || t("未提供", "Unavailable"))),
@@ -864,7 +875,7 @@ function createChat() {
   function paint(force = false) {
     const searchText = query.value.trim().toLowerCase();
     const exactJob = normalizedJobId(searchText);
-    const matches = messages.filter(m => (!channel.value || channel.value === m.channel) &&
+    const matches = messages.filter(m => (!channel.value || channel.value === m.channel || channel.value === "webhook" && m.kind === "webhook") &&
       (!peer.value || peer.value === m.peer) && (!failed.checked || m.status === "failed") &&
       (exactJob ? m.jobIds?.includes(exactJob) : !searchText || m.text.toLowerCase().includes(searchText) || m.answer?.toLowerCase().includes(searchText) || m.traceId?.toLowerCase().includes(searchText)
         || m.jobIds?.some(id => id.toLowerCase().includes(searchText))));
@@ -907,7 +918,12 @@ function createChat() {
       const fingerprint = JSON.stringify([m, traceId, original?.text, linked, ahead]);
       let item = nodes.get(key);
       if (item?.fingerprint !== fingerprint) {
-        const node = m.role === "mesh" ? meshMessage(m, linked, ctx.inspect) : messageItem(m, traceId, original, linked, ahead);
+        const node = m.role === "mesh" ? meshMessage(m, linked, ctx.inspect) : m.role === "webhook"
+          ? el("article", "pp-message pp-mesh", box("pp-avatar", icon("plugins")), box("pp-message-body",
+            box("pp-message-meta", el("strong", "", m.peer), text("pp-status pp-blue", t("Webhook 外部事件", "External webhook")),
+              el("time", "", time(m.at)), action([icon("traces"), t("轨迹", "Trace")], () => ctx.inspect({ traceId }), "pp-link pp-inspect")),
+            el("p", "pp-mesh-card pp-text", m.text)))
+          : messageItem(m, traceId, original, linked, ahead);
         if (item?.node.isConnected) item.node.replaceWith(node);
         item = { fingerprint, node };
         nodes.set(key, item);
@@ -934,8 +950,12 @@ function createChat() {
       const avatar = m.role === "pa" || m.role === "shadow" ? roleAvatar(ctx.current?.active, m.role) : undefined;
       return { ...m, avatar, peer, text: command ? command.text : m.text };
     });
-    if (ctx.data.meshInbox?.length) {
+    if (ctx.data.meshInbox?.length || ctx.data.paInputs?.some(m => m.kind === "webhook")) {
       messages.push(...meshMessages(ctx.data));
+      for (const m of webhookInputs(ctx.data, ctx.traces).values()) {
+        if (m.text) messages.push({ role: "webhook", id: m.spanId, text: m.text, at: m.at, peer: m.name || "Webhook",
+          channel: "webhook", traceId: m.traceId, status: "received" });
+      }
       messages.sort((a, b) => a.at - b.at);
     }
     const members = ctx.current?.active?.workers || [];

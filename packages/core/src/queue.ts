@@ -32,6 +32,7 @@ export interface Delivery {
     workspace?: RoleWorkspace;
     instructions(): string;
     execute(action: Readonly<Record<string, unknown>>, traceId: string): string;
+    webhookSummary?(): string;
     paPrompt?(): string;
     shadowPrompt?(): string;
     workers?(): readonly { id: string; name: string; instructions: string }[];
@@ -55,7 +56,7 @@ export class JobQueue {
   private readonly waiting = new Map<string, Slot>();
   private readonly active = new Map<string, Slot & { controller: AbortController; done: Promise<void> }>();
   private readonly limit: number;
-  private readonly reports = new Map<string, { resolve(job: Job): void; reject(error: unknown): void; read: NonNullable<Job["onMeshRead"]> }>();
+  private readonly reports = new Map<string, { resolve(job: Job): void; reject(error: unknown): void; read: NonNullable<Job["onMeshRead"]>; check?: (job: Job) => void }>();
   private deliveries = Promise.resolve();
   private stopped = false;
 
@@ -72,7 +73,9 @@ export class JobQueue {
     this.limit = Number.isSafeInteger(limit) && limit > 0 && store.interrupt ? limit : 1;
     store.recover();
     trace.recover();
-    for (const job of store.pendingDeliveries()) this.notify(job);
+    for (const job of store.pendingDeliveries()) {
+      if (job.externalSource?.kind !== "webhook") this.notify(job);
+    }
     for (const job of store.list()) {
       if (job.status === "queued" && !job.externalSource) this.schedule(job.id);
     }
@@ -81,7 +84,7 @@ export class JobQueue {
   accept(job: Job, message: TraceEvent) {
     if (job.status !== "queued") return;
     this.trace.dispatch(job, message);
-    this.schedule(job.id);
+    if (job.externalSource?.kind !== "webhook") this.schedule(job.id);
   }
 
   resume(id: string): void {
@@ -102,9 +105,13 @@ export class JobQueue {
   }
 
   // Only authenticated re-submission may reactivate an external job after a restart.
-  async externalReport({ id }: Job, signal: AbortSignal, read: NonNullable<Job["onMeshRead"]>): Promise<Job> {
+  async externalReport({ id }: Job, signal: AbortSignal, read: NonNullable<Job["onMeshRead"]>, check?: (job: Job) => void): Promise<Job> {
     const current = this.store.get(id);
     if (!current?.externalSource || this.stopped || this.reports.has(id)) throw new Error("Mesh job unavailable");
+    if (current.externalSource.kind === "webhook") {
+      if (!check) throw new Error("Missing Webhook authorization");
+      check(current);
+    }
     const cancel = () => {
       const job = this.store.get(id);
       if (signal.reason !== "shutdown" && job && ["queued", "running", "interrupted"].includes(job.status)) this.cancel(id);
@@ -116,7 +123,10 @@ export class JobQueue {
     if (current.status === "queued" && !this.active.has(id)) this.schedule(id);
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      return await new Promise<Job>((resolve, reject) => this.reports.set(id, { resolve, reject, read }));
+      return await new Promise<Job>((resolve, reject) => {
+        this.reports.set(id, { resolve, reject, read, ...(check && { check }) });
+        if (check && ["succeeded", "failed", "cancelled"].includes(current.status)) this.notify(current);
+      });
     } finally {
       signal.removeEventListener("abort", cancel);
       this.reports.delete(id);
@@ -195,7 +205,12 @@ export class JobQueue {
     let output: string;
     try {
       let note = "";
-      if (job.externalSource) {
+      const guard = this.reports.get(id)?.check;
+      if (job.externalSource?.kind === "webhook") {
+        if (!guard || !this.executor.webhookWorkers?.().includes(workerId) ||
+            job.cwd !== this.executor.resolveCwd?.(workerId)) throw new Error("Webhook Worker unavailable");
+        guard(job);
+      } else if (job.externalSource) {
         if (!this.executor.mesh) throw new Error("Mesh is not available");
       } else if (job.continueFrom && !job.sessionId) {
         // After a restart the same Worker ID may now refer to a different adapter.
@@ -215,7 +230,7 @@ export class JobQueue {
       }
       // Keep the persisted goal, idempotency check and PA job list independent of private Worker context.
       const task = job.externalSource
-        ? { ...job, externalContext: published(this.memory, `worker:${workerId}`),
+        ? { ...job, ...(guard && { checkMeshRead: () => guard(job) }), externalContext: published(this.memory, `worker:${workerId}`),
             onMeshRead: (path: string, text: string, line?: number) => this.reports.get(id)?.read(path, text, line) }
         : note ? { ...job, goal: `${note}\n当前任务：${job.goal}` } : job;
       output = await this.executor.execute(task, controller.signal, (sessionId, scope, runtime) => {
@@ -256,6 +271,15 @@ export class JobQueue {
   private notify(job: Job): void {
     this.deliveries = this.deliveries.then(async () => {
       if (this.stopped) return;
+      if (job.externalSource?.kind === "webhook") {
+        // Only the authenticated ingress can resume a report and confirm actual delivery.
+        const pending = this.reports.get(job.id);
+        if (!pending?.check) return;
+        pending.check(job);
+        const result = this.events ? await this.events.completed(job) : { job };
+        pending.resolve(result.job);
+        return;
+      }
       const result = this.events ? await this.events.completed(job) : { job };
       const span = this.trace.job(job, "delivery");
       try {

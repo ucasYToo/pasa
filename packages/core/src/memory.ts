@@ -55,7 +55,8 @@ export function workerDayStart(now = new Date(), time = defaultDailyMemory.time,
 export type WorkerNote = Job & { workerId: string; output: string };
 
 export function isWorkerNote(job: Job, start: number, end: number): job is WorkerNote {
-  return !!job.workerId && job.status === "succeeded" && !!job.output?.trim()
+  // Webhook reports stay on the job. Both recall and daily review use this gate.
+  return job.externalSource?.kind !== "webhook" && !!job.workerId && job.status === "succeeded" && !!job.output?.trim()
     && job.updatedAt >= start && job.updatedAt < end;
 }
 

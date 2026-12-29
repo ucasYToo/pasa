@@ -332,7 +332,7 @@ export function sessionPage(threads, size = pageSize, current) {
 }
 export function dayNotes(data, workerId) {
   return data.jobs.filter(j => j.workerId === workerId && j.status === "succeeded" && j.output?.trim()
-    && j.updatedAt >= data.workerDayStart).sort((a,b) => b.updatedAt - a.updatedAt);
+    && j.externalSource?.kind !== "webhook" && j.updatedAt >= data.workerDayStart).sort((a,b) => b.updatedAt - a.updatedAt);
 }
 
 // A new conversation exists before PA decides to dispatch. Transfer the draft

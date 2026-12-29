@@ -35,6 +35,9 @@
       "path": "./packages/channel-web"
     },
     {
+      "path": "./packages/channel-webhook"
+    },
+    {
       "path": "./packages/channels-im"
     },
     {

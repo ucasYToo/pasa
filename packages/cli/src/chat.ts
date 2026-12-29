@@ -1,3 +1,4 @@
+import { webhookHost } from "./webhooks.js";
 import { randomUUID } from "node:crypto";
 import { runningVersion } from "./npm-install.js";
 import { hubCommand } from "./hub.js";
@@ -241,9 +242,11 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
       ...Object.values(runtimeCatalog), echoRuntimePlugin, streamRuntimePlugin,
     ];
     // Only the owner instance has access to Mesh. Isolated IM kernels use the base catalog.
+    const store = current.plugins.find(p => p.id === "store-sqlite")?.config as { path?: string } | undefined;
+    const hooks = withWeb ? webhookHost(store?.path ?? ".pasa/pasa.sqlite") : undefined;
     const root = pack ? [...catalog.filter(p => p.manifest.id !== "assistant"),
       pack, createAssistantPlugin(shadowKey, packExecutorKey)] : catalog;
-    const kernel = new Kernel(root, { requiredPlugins: ["assistant"] });
+    const kernel = new Kernel(hooks ? [...root, hooks.plugin] : root, { requiredPlugins: ["assistant"] });
     const stop = new AbortController();
     let reload = false;
     const close = () => stop.abort();
@@ -253,6 +256,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
       const plugins = current.plugins.map(p => p.id === "channel-web" && webPort !== undefined
         ? { ...p, config: { port: webPort } } : p);
       if (pack) plugins.push({ id: "pack" });
+      if (hooks) plugins.push({ id: hooks.plugin.manifest.id });
       // Keep explicit profile providers intact. Built-in collection stays idle
       // until the owner registers a specific runtime and folder in the console.
       if (!plugins.some(p => ["observer-hooks", "observer-native", "session-observer", "shadow-triggers"].includes(p.id))) {
@@ -260,7 +264,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
       }
       const { skippedPlugins, activePlugins } = await kernel.start({ ...current, plugins });
       for (const { error } of skippedPlugins) report(error);
-      const channel = plugins.find(p => p.id.startsWith("channel-") && p.id !== "channel-web")
+      const channel = plugins.find(p => p.id.startsWith("channel-") && p.id !== "channel-web" && p.id !== "channel-webhook")
         ?? plugins.find(p => p.id === "channel-web");
       if (!channel) return await chat(kernel, preferences, activePlugins, autostart);
       process.once("SIGINT", close);
@@ -293,7 +297,7 @@ Use /help in chat for commands. Press Ctrl+C to stop. 中文帮助请运行 pasa
         port = Number(new URL(url).port || 80);
         fallback = undefined;
       }, preferences, port === undefined, {
-        history, extraChannels: links.extraChannels, mirrorStatuses: links.mirrorStatuses,
+        history, ...(hooks && { hooks }), extraChannels: links.extraChannels, mirrorStatuses: links.mirrorStatuses,
         notifyId: notificationTarget(preferences.active), headless: !withWeb,
       });
     } catch (error) {

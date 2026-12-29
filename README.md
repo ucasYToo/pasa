@@ -1,6 +1,6 @@
 # Pasa · Personal Agent + Super Agent
 
-**English** · [简体中文](README.zh-CN.md) · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.2.0](docs/en/Release-Notes-0.2.0.md) · [Docs](docs/en/Reference.md) · [MIT](LICENSE)
+**English** · [简体中文](README.zh-CN.md) · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.3.0](docs/en/Release-Notes-0.3.0.md) · [Docs](docs/en/Reference.md) · [MIT](LICENSE)
 
 **Hand off a task. Keep chatting. Get the result in the same conversation.**
 
@@ -52,6 +52,7 @@ Keep the terminal open, or [start Pasa at login](docs/en/Autostart.md). Stop it 
 | --- | --- |
 | “Check my latest changes for missing tests.” | First point the Reviewer at [your repository](docs/en/Workers.md#working-directories). Click its avatar to choose a [runtime, model and reasoning effort](docs/en/Runtimes.md). |
 | “Have Shadow summarize active jobs at 9 every weekday morning.” Then “Move it to 9:30.” | Check the saved rule in [Tasks](docs/en/Schedules.md). |
+| “When GitHub Actions fails, tell me what to check first.” | Create a [Webhook](docs/en/Webhooks.md) in chat or **Tasks → Webhook**. Connect GitHub using the URL and secret. Allow a read-only Worker to check your troubleshooting guide if needed. |
 | “Add an editor who checks facts and keeps my tone.” | Open the new Worker in [Pasa Club](docs/en/Workers.md). Each Worker has its own instructions, sessions and memory. |
 | “When you review memory tonight, keep the open decisions from today.” | Read the [Markdown files](docs/en/Daily-Memory.md) or run **Settings → Memory review → Review now**. |
 | Keep using your coding agent directly in a terminal. | Enable [local observation](docs/en/Hooks.md) for that runtime to see new sessions and traces across repositories. Read-only, off by default. |

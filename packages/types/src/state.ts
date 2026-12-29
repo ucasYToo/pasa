@@ -21,8 +21,16 @@ export interface JobReview extends JobReport {
   readonly missing?: string;
 }
 
+export interface WebhookSource {
+  readonly kind: "webhook";
+  /** Local hook ID, independent of any identity claimed in the payload. */
+  readonly nodeId: string;
+  readonly requestId: string;
+  readonly name: string;
+}
+
 export interface Job {
-  readonly externalSource?: MeshSource;
+  readonly externalSource?: MeshSource | WebhookSource;
   readonly permission?: ExecutionPermission;
   /** Transient, host-selected knowledge, never a stored task field. */
   readonly externalContext?: string;
@@ -54,7 +62,7 @@ export interface Job {
 }
 
 export interface JobSubmission {
-  readonly externalSource?: MeshSource;
+  readonly externalSource?: MeshSource | WebhookSource;
   readonly permission?: ExecutionPermission;
   /** A PA-assigned ID is a precondition, never permission to skip or overwrite an ID. */
   readonly id?: string;
@@ -145,6 +153,8 @@ export interface ConversationStore {
 
 export interface JobExecutor {
   readonly mesh?: MeshPort;
+  /** Only executors offering isolated read-only execution may opt in. */
+  webhookWorkers?(): readonly string[];
   /** Independent sessions that can run at once. Omission preserves serial execution. */
   readonly concurrency?: number;
   readonly workers?: readonly { id: string; name: string; instructions: string; runtime: string; capabilities?: readonly string[]; memoryReview?: boolean; taskOnly?: boolean }[] | undefined;

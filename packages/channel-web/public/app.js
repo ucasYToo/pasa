@@ -452,6 +452,7 @@ function calendarDate(at) {
   return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
 }
 function actionTitle(e) {
+  if (e.plugin === "webhook" && e.operation === "message") return tr("Webhook 外部事件", "External webhook");
   return e.operation === "tool" ? tr("工具 · ", "Tool · ") + (e.toolName || tr("名称未记录", "Name not recorded")) : actions[e.operation] || e.operation;
 }
 function describeEvent(e) {
@@ -471,9 +472,10 @@ function describeEvent(e) {
     [tr("缓存 token", "Cached tokens"), usage.cachedInputTokens ?? tr("未报告", "Not reported")], [tr("费用 USD", "Cost (USD)"), usage.costUSD ?? tr("未报告", "Not reported")],
   ];
   if (e.operation === "tool") fields.push([tr("工具名", "Tool name"), e.toolName || tr("名称未记录", "Name not recorded")]);
-  if (e.operation === "schedule" || e.operation === "shadow.brief") {
+  const webhook = e.operation === "message" && e.plugin === "webhook";
+  if (webhook || e.operation === "schedule" || e.operation === "shadow.brief") {
     const source = data.paInputs?.find(m => m.traceId === e.traceId && m.spanId === e.spanId);
-    if (source?.name) fields.push([tr("定时规则", "Schedule"), source.name]);
+    if (source?.name) fields.push([webhook ? "Webhook" : tr("定时规则", "Schedule"), source.name]);
     fields.push([tr("主 Agent 收到的消息", "Message received by PA"), source?.text || tr("正文未保留", "Content not retained")]);
   }
   return el("dl", "", fields.flatMap(([name, value]) => [el("dt", "", name), el("dd", "", value)]));
@@ -482,7 +484,7 @@ function eventRow(e, expanded) {
   const time = clock(e.occurredAt) + "." + String(e.occurredAt % 1000).padStart(3, "0");
   const summary = el("summary", "", icon("down"), el("span", "mono", time),
     el("strong", "", actionTitle(e)),
-    el("span", "", (titles[e.actor] || e.actor) + (e.jobId ? " · " + e.jobId : "")),
+    el("span", "", (e.plugin === "webhook" ? "Webhook" : titles[e.actor] || e.actor) + (e.jobId ? " · " + e.jobId : "")),
     el("span", "hint", e.runtime || e.plugin), status(e.phase), el("span", "", elapsed(e.durationMs)));
   const node = el("details", "event", summary);
   node.dataset.kind = e.operation;

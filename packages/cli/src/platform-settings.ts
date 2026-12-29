@@ -1,6 +1,7 @@
 import { sessionServiceKey } from "@pasa/core";
 import { workerMemoryReview } from "@pasa/executor-workers";
 import type { Kernel } from "@pasa/kernel";
+import { webhookKey } from "@pasa/channel-webhook";
 import { localHooksKey } from "@pasa/observer-hooks";
 import { debugStoreKey, jobExecutorKey, runtimeSelection, type RuntimeSelection } from "@pasa/types";
 import { destinations, notificationTarget } from "./connections.js";
@@ -52,6 +53,8 @@ export function platformSettings(kernel: Kernel, prefs: Preferences, plugins: re
     defaultWorker: active.defaultWorker,
     dailyMemory: { time: active.dailyMemory.time, customPrompt: !!active.dailyMemory.prompt },
     ...(executor && { workerConcurrency: executor.concurrency ?? 1 }),
+    ...(kernel.has(webhookKey) && { webhooks: kernel.get(webhookKey).snapshot().hooks.map(
+      ({ id, enabled, provider, dynamic, workerId, recipients }) => ({ id, enabled, provider, dynamic, workerId, recipients })) }),
     schedules: active.schedules.map(rule => ({
       id: rule.id, kind: rule.notification ? "pa" : "heartbeat", enabled: rule.enabled,
       days: [...rule.days], time: rule.time,

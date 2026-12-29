@@ -11,7 +11,7 @@ import { codexRuntimePlugin, codexTextPlugin, codexWebWorkerPlugin } from "@pasa
 import { deepseekPlugin, deepseekResumeScope, restrictedDeepseekPlugin } from "@pasa/runtime-deepseek";
 import { echoRuntimePlugin } from "@pasa/runtime-fake-echo";
 import { streamRuntimePlugin } from "@pasa/runtime-fake-stream";
-import { createServiceKey, definePlugin, isWorkerRuntimeOverride, jobExecutorKey, runtimeSelection, type RuntimeSelection, type Job, type PluginContext } from "@pasa/types";
+import { createServiceKey, definePlugin, isMeshWorker, isWorkerRuntimeOverride, jobExecutorKey, meshSensitive, runtimeSelection, type RuntimeSelection, type Job, type PluginContext } from "@pasa/types";
 
 // Keep pre-launch model discovery next to the plugin factory. Listing models
 // must not start an assistant, allocate a conversation or run a user turn.
@@ -189,6 +189,13 @@ export const workersPlugin = definePlugin({
       return requested === undefined ? workerDirectory(paDirectory, worker) : existingDirectory(requested);
     }
 
+    // New adapters must explicitly support an ephemeral, tool-free Worker.
+    function supportsWebhook(worker: Worker) {
+      const runtime = worker.runtime === "inherit" ? parent.runtimeId : worker.runtime;
+      return !worker.webSearch && !isMeshWorker(worker.id) &&
+        (runtime === "codex" || runtime === "claude" || runtime === "deepseek" || runtime === "fake-echo");
+    }
+
     // Validate synchronously before requeueing. The selected adapter is only started on demand.
     function route(job: Job) {
       const id = job.workerId ?? defaultWorker;
@@ -196,11 +203,18 @@ export const workersPlugin = definePlugin({
       const inherited = worker.runtime === "inherit";
       const effective = inherited ? parent.runtimeId : worker.runtime;
       const source = job.externalSource;
+      if (source?.kind === "webhook" || job.key?.startsWith("webhook:")) {
+        if (source?.kind !== "webhook" || job.key !== "webhook:" + source.requestId ||
+            job.permission !== "readOnly" || !job.checkMeshRead || !supportsWebhook(worker) ||
+            meshSensitive(job.goal) || meshSensitive(worker.instructions)) {
+          throw new Error("Webhook 只允许已授权的只读任务 / Unauthorized read-only webhook job");
+        }
+      }
       if (source) {
-        if (!source.nodeId || !source.requestId || !["consult", "dispatch"].includes(source.kind) ||
+        if (!source.nodeId || !source.requestId || !["consult", "dispatch", "webhook"].includes(source.kind) ||
             !job.workerId || job.runtimeOverride || job.continueFrom || job.retryOf ||
             (job.cwd && job.cwd !== resolveCwd(id))) {
-          throw new Error("Mesh 来源或工作区不符 / Mesh origin or workspace mismatch");
+          throw new Error("外部来源或工作区不符 / Mesh or webhook origin or workspace mismatch");
         }
         if (job.permission !== "readOnly" && !(source.kind === "dispatch" && job.permission === "full" && worker.workspaceWrite)) {
           throw new Error("Mesh 权限不符。请改用 readOnly 或取得可写委托授权 / Mesh permission mismatch. Use readOnly or request write access.");
@@ -262,6 +276,7 @@ export const workersPlugin = definePlugin({
     ctx.provide(jobExecutorKey, {
       id: "executor-workers",
       concurrency: 3,
+      webhookWorkers() { return [...workers.values()].filter(supportsWebhook).map(worker => worker.id); },
       get workers() {
         return [...workers.values()].map(worker => ({
           id: worker.id, name: worker.name, instructions: worker.instructions, runtime: worker.runtime,
@@ -336,6 +351,7 @@ export const workersPlugin = definePlugin({
           const scratch = await mkdtemp(join(tmpdir(), "pasa-mesh-worker-"));
           try {
             stop.throwIfAborted();
+            job.checkMeshRead?.();
             const child = await startWorker(ctx, { ...worker, runtime: effective, cwd: scratch },
               worker.runtime === "inherit" ? launcher : {});
             try {

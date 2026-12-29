@@ -7,6 +7,17 @@ export function fakeDecision(turn: RuntimeTurn, consult?: (goal: string, draft: 
     let data;
     try { data = JSON.parse(turn.text); } catch { return; }
     const { mesh, goal, header } = data;
+    // Demonstrate a PA decision using only the locally configured preset.
+    if (data.webhook && typeof data.preset === "string") {
+      const target = data.webhook.workerId;
+      const number = /从 (\d+) 开始依次编号/.exec(header)?.[1];
+      if (number && target && /^(Count items|清点物品)[:：]/i.test(data.preset)) return {
+        type: "completed", structuredReply: { version: 2, text: "Simulated webhook delegation.",
+          jobs: [{ id: Number(number), workerId: target, permission: "readOnly", goal: data.preset }] },
+      };
+      return { type: "completed", finalAnswer: /\p{Script=Han}/u.test(data.preset)
+        ? "离线演示已收到 Webhook，未执行实际操作。" : "Offline demo received the webhook. No real action was taken." };
+    }
     if (mesh?.phase === "assess") return { type: "completed", structuredReply: { decision: "owner" } };
     if (mesh?.phase !== "request" || typeof goal !== "string") return;
     if (mesh.source?.kind === "consult") {

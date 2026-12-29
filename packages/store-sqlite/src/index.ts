@@ -124,7 +124,8 @@ const selectJobs = `
 // transient retrieval context must never become part of a stored plan.
 function binding(source: Job["externalSource"], permission: unknown) {
   if (!source || !permission || !nonempty(source.nodeId) || !nonempty(source.name)
-      || !nonempty(source.requestId) || (source.kind !== "consult" && source.kind !== "dispatch")) {
+      || !nonempty(source.requestId) || (source.kind !== "consult" && source.kind !== "dispatch"
+        && !(source.kind === "webhook" && permission === "readOnly"))) {
     throw new TypeError("Invalid external job binding");
   }
   const { name, nodeId, requestId, kind } = source;
@@ -330,7 +331,12 @@ function jobStore(db: DatabaseSync): JobStore {
         .run(Date.now(), id).changes === 1;
     },
     recover() {
-      db.prepare("UPDATE jobs SET status = 'interrupted', updatedAt = ? WHERE status = 'running'").run(Date.now());
+      // A queued Webhook job also needs a new live authorization on recovery.
+      // Keep it inactive if its owner has since removed the Hook or target.
+      db.prepare(`UPDATE jobs SET status = 'interrupted', updatedAt = ? WHERE status = 'running'
+        OR (status = 'queued' AND id IN (
+          SELECT jobId FROM job_plans WHERE json_extract(externalSource, '$.kind') = 'webhook'
+        ))`).run(Date.now());
     },
     requeue(id) {
       return db.prepare(`

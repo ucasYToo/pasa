@@ -46,7 +46,7 @@ export interface MeshPort {
 }
 
 /** Conservative shared publication filter. This never authorizes an answer on its own. */
-const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|(?:bearer|basic)\s+\S{6,}|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|npm_|pasa(?:hub)?1\.)[\w.-]{8,}|(?:password|passwd|secret|token|access[_-]?key|api[_-]?key|authorization|cookie|密钥|密码|令牌)["']?\s*[:=：]|:\/\/[^\s/]+:[^\s/]+@/i;
+const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|(?:bearer|basic)\s+\S{6,}|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|npm_|pasa_wh_|pasa(?:hub)?1\.)[\w.-]{8,}|(?:password|passwd|secret|token|access[_-]?key|api[_-]?key|authorization|cookie|密钥|密码|令牌)["']?\s*[:=：]|:\/\/[^\s/]+:[^\s/]+@/i;
 export const meshCredential = (value: string) => credential.test(value.normalize("NFKC"));
 
 /** Explicit non-sharing labels, not a classifier for unmarked private prose. */

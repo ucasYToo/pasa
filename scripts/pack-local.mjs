@@ -50,7 +50,7 @@ function bundle(id, expected) {
         "login.html", "login.js", "login.css", "browser-id.js",
         "mesh-graph.js", "club-model.js", "club-local.js", "club-debug.js", "model-fields.js", "directory-picker.js", "i18n.js"];
       for (const module of ["admin", "channels", "club", "club-trace", "club-views", "crew", "memory",
-        "pack", "panels", "prompts", "schedules", "shadow-chat", "studio"]) assets.push(module + ".js", module + ".css");
+        "pack", "panels", "prompts", "schedules", "webhooks", "shadow-chat", "studio"]) assets.push(module + ".js", module + ".css");
       for (const asset of assets) copy(src + "/public/" + asset, dest + "/public/" + asset);
     }
   } else if (id === "semver") {

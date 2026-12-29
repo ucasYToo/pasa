@@ -466,7 +466,8 @@ function mount(root, initial) {
     const jobLink = link("tasks/" + job.id, displayId(job.id), icon("up-right"));
     const assignment = div("club-assignment", jobLink, el("span", "", job.goal),
       job.etaMinutes && hint(tr("预计 ", "About ") + job.etaMinutes + tr(" 分钟", " min")));
-    const label = pack ? tr("跨节点请求", "Mesh request") :
+    const webhook = job.externalSource?.kind === "webhook";
+    const label = webhook ? "Webhook · " + job.externalSource.name : pack ? tr("跨节点请求", "Mesh request") :
       !job.continueFrom ? tr("派发任务", "Assigned") : job.sessionId ? tr("追加任务", "Follow-up") : tr("追问 ", "Follow up on ") + displayId(job.continueFrom) + tr(" · 新线程", " · New thread");
     turn.append(row("pa", label, reply?.at || job.createdAt,
       reply?.text && replyText(reply.text), assignment));
@@ -498,7 +499,8 @@ function mount(root, initial) {
     if (job.report?.text) {
       const role = job.externalSource ? tr("本机汇总", "Local summary") : job.report.quiet ? tr("静默记录", "Quiet entry") : job.deliveredAt ? tr("回复你", "Reply to you") : tr("待交付", "Awaiting delivery");
       const delivery = row("pa", role, job.deliveredAt, replyText(job.report.text));
-      if (job.externalSource) delivery.append(link("mesh", tr("查看外发状态", "Check release"), icon("arrow")));
+      if (webhook) delivery.append(link("tasks/webhook", tr("查看 Webhook 事件", "View webhook events"), icon("arrow")));
+      else if (job.externalSource) delivery.append(link("mesh", tr("查看外发状态", "Check release"), icon("arrow")));
       delivery.classList.add("club-answer");
       turn.append(delivery);
     } else if (job.output && !job.deliveredAt) {

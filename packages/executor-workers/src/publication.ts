@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { meshCredential, type Job } from "@pasa/types";
+import { meshCredential, meshSensitive, type Job } from "@pasa/types";
 
 // The selector never joins a model-supplied path to the filesystem. Rebuild
 // this small publication index on each request, including after a list/search.
@@ -40,7 +40,8 @@ function document(path: string, parents: readonly Directory[]) {
 
 export function publications(job: Job, cwd: string, managed: boolean, only?: string) {
   const entries = new Map<string, string>();
-  if ((!only || only === "memory/notes/mesh.md") && job.externalContext && !meshCredential(job.externalContext)) {
+  const blocked = job.externalSource?.kind === "webhook" ? meshSensitive : meshCredential;
+  if ((!only || only === "memory/notes/mesh.md") && job.externalContext && !blocked(job.externalContext)) {
     entries.set("memory/notes/mesh.md", job.externalContext.slice(0, 4000));
   }
   let remaining = 128;
@@ -60,7 +61,7 @@ export function publications(job: Job, cwd: string, managed: boolean, only?: str
             visit(file, prefix + name + "/", chain, depth - 1);
           } else if (entry.isFile() && (!only || only === prefix + name) && /\.(txt|md|json|csv)$/i.test(name)) {
             const text = document(file, chain);
-            if (!text || meshCredential(text)) continue;
+            if (!text || blocked(text)) continue;
             // Old grants shared only the start of flat documents.
             const visible = job.meshNested || text.length <= 3000 ? text : text.slice(0, Math.max(0, text.lastIndexOf("\n", 3000)));
             if (visible) entries.set(prefix + name, visible);

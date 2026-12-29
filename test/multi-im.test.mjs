@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { webPlugin } from "@pasa/channel-web";
+import { webhookKey } from "@pasa/channel-webhook";
+import { insightPlugin } from "../packages/cli/dist/host.js";
+import { webhookHost } from "../packages/cli/dist/webhooks.js";
 import { assistantKey, assistantPlugin, corePlugin } from "@pasa/core";
 import { localExecutorPlugin } from "@pasa/executor-local";
 import { Kernel } from "@pasa/kernel";
@@ -42,6 +45,7 @@ function link(linkId, messages = [], { accountId = linkId, channelId = "wechat",
 
 async function start(t, { primary, db = ":memory:", runtime = streamRuntimePlugin, initial = false, prefs, ...routing }) {
   const plugins = [assistantPlugin, corePlugin, localExecutorPlugin, sqliteStorePlugin, runtime];
+  if (routing.hooks) plugins.push(routing.hooks.plugin, insightPlugin);
   if (!routing.mirror) plugins.push(webPlugin);
   if (primary) {
     const key = channelAdapterKey(primary.adapter.instance.channelId);
@@ -78,6 +82,25 @@ async function post(url, id, text) {
   });
   assert.equal(response.status, 202);
 }
+
+test("Webhook delivery targets only saved accounts and records failed sends without fallback", async t => {
+  const other = link("elsewhere");
+  const target = link("team");
+  const offline = link("offline", [], { reject: () => true });
+  const { state, kernel } = await start(t, { hooks: webhookHost(":memory:"), extraChannels: [other, target, offline] });
+  const hooks = kernel.get(webhookKey);
+  const { id } = hooks.manage({ action: "save", hook: {
+    name: "Team build", prompt: "Read status", recipients: ["team", "offline"],
+  } });
+  const request = hooks.manage({ action: "test", id });
+  const final = await state(s => s.messages.length === 2 && hooks.snapshot().events.find(r => r.id === request.eventId)?.status === "failed");
+  assert.equal(other.sent.length, 0);
+  assert.equal(target.sent.length, 1);
+  assert.match(target.sent[0].text, /webhook/i);
+  assert.equal(final.jobs.length, 0);
+  assert.deepEqual(final.messages.map(row => [row.linkId, row.status]).sort(), [["offline", "failed"], ["team", "sent"]]);
+  assert.equal(final.messages.filter(row => row.kind === "webhook" && row.role === "pa").length, 2);
+});
 
 test("shared PA routes equal IDs to the right WeChat, IM command and Web even with a disconnected endpoint", async t => {
   const a = link("wx-a", [["1", "/job alpha"], ["1", "/job duplicate"], ["2", "/help"]], { label: "小蓝" });

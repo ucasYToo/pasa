@@ -1,6 +1,6 @@
 # Pasa · Personal Agent + Super Agent
 
-[English](README.md) · **简体中文** · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.2.0](docs/Release-Notes-0.2.0.md) · [文档](docs/Reference.md) · [MIT](LICENSE)
+[English](README.md) · **简体中文** · [npm](https://www.npmjs.com/package/pasa-cli) · [v0.3.0](docs/Release-Notes-0.3.0.md) · [文档](docs/Reference.md) · [MIT](LICENSE)
 
 **把活交给 Pasa，接着聊别的。结果出来了，它会回到原来的对话里告诉你。**
 
@@ -52,6 +52,7 @@ pasa --web
 | --- | --- |
 | 「帮我看看刚改的代码有没有漏测。」 | 先把审阅搭档的[工作目录](docs/Workers.md#工作目录)设为代码仓库。点它的头像可以选[运行时、模型和推理强度](docs/Runtimes.md)。 |
 | 「工作日上午九点让影子汇总进行中的任务。」再说「改到九点半。」 | 去[任务中心](docs/Schedules.md)核对保存的规则和时间。 |
+| 「GitHub Actions 失败时，告诉我先查哪里。」 | 在对话里或「任务中心 → Webhook」创建 [Webhook](docs/Webhooks.md)，把地址和密钥填到 GitHub。需要时可允许一名 Worker 只读查阅排障手册。 |
 | 「给我加个编辑，帮我核实事实，保留我的语气。」 | 在 [Pasa Club](docs/Workers.md) 打开新成员，查看它的指令、会话和记忆。 |
 | 「今晚整理记忆时，优先保留今天还没定下来的事。」 | 直接打开 [Markdown 文件](docs/Daily-Memory.md)，也可以在「设置 → 记忆整理」点「立即整理」。 |
 | 照常在终端里直接使用编程助手。 | 为对应的运行时开启[本地观察](docs/Hooks.md)，就能在 Club 里只读查看不同仓库的新会话和轨迹。默认关闭。 |

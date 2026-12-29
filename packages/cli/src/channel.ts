@@ -1,3 +1,5 @@
+import { webhookKey } from "@pasa/channel-webhook";
+import type { webhookHost } from "./webhooks.js";
 import { createHash, randomUUID } from "node:crypto";
 import { webConsoleKey, type Admin, type WebMessage } from "@pasa/channel-web";
 import { localHooksKey } from "@pasa/observer-hooks";
@@ -6,7 +8,7 @@ import type { Kernel } from "@pasa/kernel";
 import { packKey } from "@pasa/pack";
 import { MeshApprovals } from "./mesh-approvals.js";
 import {
-  RuntimeBusyError, debugStoreKey, channelAdapterKey, conversationStoreKey, jobExecutorKey, jobStoreKey, checkStoreKey,
+  traceStoreKey, RuntimeBusyError, debugStoreKey, channelAdapterKey, conversationStoreKey, jobExecutorKey, jobStoreKey, checkStoreKey,
   type ConversationStore, type ChannelAdapter, type ChannelAddress, type ChannelInstance, type ChannelMessage, type ChannelReply,
 } from "@pasa/types";
 import { Updates } from "./updates.js";
@@ -14,7 +16,7 @@ import { management } from "./management.js";
 import { reviewSettings, startClock } from "./clock.js";
 import type { Preferences } from "./settings.js";
 import { command, format } from "./commands.js";
-import { announceStartup, bindOwner, findingText, memoryFiles, snapshot, startHost } from "./host.js";
+import { announceStartup, bindOwner, findingText, memoryFiles, shadowTraceKey, snapshot, startHost } from "./host.js";
 
 function same(a: ChannelInstance, b: ChannelInstance) {
   return a.channelId === b.channelId && a.accountId === b.accountId && a.tenantId === b.tenantId;
@@ -51,6 +53,7 @@ export interface ConsoleHistory {
 }
 
 interface Routing {
+  hooks?: ReturnType<typeof webhookHost>;
   history?: ConsoleHistory;
   headless?: boolean;
   extraChannels?: readonly Connection[];
@@ -103,7 +106,7 @@ function sender({ channel, linkId, peer }: Endpoint) {
 export async function runChannel(
   kernel: Kernel, plugins: readonly string[], channel: string, options: unknown, signal: AbortSignal,
   admin?: Admin, onListen?: (url: string) => void, prefs?: Preferences, initial = true,
-  { extraChannels = [], notifyId, mirror, mirrorStatuses, headless, history }: Routing = {},
+  { extraChannels = [], notifyId, mirror, mirrorStatuses, headless, history, hooks }: Routing = {},
 ) {
   const primary = endpoint(kernel, channel, options, mirror);
   const web = kernel.has(webConsoleKey) ? kernel.get(webConsoleKey) : undefined;
@@ -150,6 +153,10 @@ export async function runChannel(
       send: message => s.adapter.send(s.address, message),
     }))) : undefined;
   if (approvals) signal.addEventListener("abort", () => approvals.close(), { once: true });
+  const webhooks = web && hooks && !mirror && !headless ? kernel.get(webhookKey) : undefined;
+  if (webhooks) hooks!.connect([...byLink.values()].map(s => ({
+    id: s.linkId, name: channelName[s.channel] + " · " + s.peer, owner: s.owner,
+  })), kernel.get(jobExecutorKey), () => web?.refresh());
   const assistant = kernel.get(assistantKey);
   const scope = JSON.stringify([prefs?.file, primary.owner]);
   const prior = !mirror && history?.previous?.scope === scope ? history.previous : undefined;
@@ -321,6 +328,7 @@ export async function runChannel(
         bootstrapStep: manage?.bootstrapStep(), bootstrapWorkerId: manage?.bootstrapWorkerId(), bootstrapGreeting: manage?.greeting() };
     }, admin && {
       ...admin,
+      ...(webhooks && { webhooks }),
       ...(approvals && admin.pack && { pack: approvals.console(admin.pack) }),
       ...(observation && { observation }),
       workerDirectory(text, requested) {
@@ -460,11 +468,53 @@ export async function runChannel(
   }
   const greeting = initial ? greet() : undefined;
   const listeners = [...channels.values()].map(listen);
+  webhooks?.start(async (event, stop) => {
+    function validate() {
+      stop.throwIfAborted();
+      if (!webhooks?.valid(event)) throw new Error("Webhook no longer valid");
+    }
+    validate();
+    // Pin real accounts before the first PA decision, including across restart.
+    if (!route(event.traceId)) resolveRoute(event.traceId, event.recipients);
+    // Receipt and destinations survive a restart between two channel sends.
+    // Do not ask the PA for another decision while replaying a saved reply.
+    let receipt = event.reply;
+    if (!receipt) {
+      const reply = await assistant.webhook(event, validate, stop);
+      const jobId = reply.jobs[0]?.id;
+      receipt = { text: reply.text, ...(reply.quiet && { quiet: true }), ...(jobId && { jobId }) };
+      webhooks.checkpoint(event, receipt);
+    }
+    validate();
+    const { jobId, quiet, text } = receipt;
+    const { traceId } = event;
+    const id = "webhook:" + event.id;
+    const history = kernel.get(traceStoreKey).list({ traceId });
+    const root = history.find(e => e.operation === "message" && e.plugin === "webhook");
+    const recordTrace = kernel.get(shadowTraceKey);
+    const span = recordTrace({
+      traceId, jobId: jobId ?? null, spanId: randomUUID(), parentSpanId: root?.spanId ?? null,
+      sessionId: root?.sessionId ?? null, causationId: history.at(-1)?.id ?? null,
+      runtime: null, actor: "pa", operation: "delivery", plugin: "webhook", phase: "started", durationMs: null,
+    });
+    let sent = false;
+    try {
+      await send({ role: "pa", text, traceId, kind: "webhook", ...(quiet && { quiet }),
+        ...(jobId && { jobIds: [jobId] }) }, { id, jobId: id });
+      if (jobId) kernel.get(jobStoreKey).acknowledge(jobId);
+      sent = true;
+      return jobId ? { jobId } : {};
+    } finally {
+      recordTrace({ ...span, phase: sent ? "completed" : "failed", causationId: span.id,
+        durationMs: Math.max(0, Date.now() - span.occurredAt) });
+    }
+  });
   const stopUpdates = updates?.start(assistant, () => web?.refresh());
   const close = prefs && startClock(kernel, prefs, inbox, announce, signal);
   try {
     await Promise.all(listeners);
   } finally {
+    await webhooks?.close();
     approvals?.close();
     await stopUpdates?.();
     await close?.();

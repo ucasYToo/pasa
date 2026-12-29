@@ -1,3 +1,5 @@
+import { webhookKey } from "@pasa/channel-webhook";
+import { webhookSkill, webhookSummary, manageWebhook } from "./webhooks.js";
 import { runtimeLayout } from "./runtime-layout.js";
 import { roleWorkspace, workerWorkspace, workerProjectGuide } from "./role-files.js";
 import { platformSettings } from "./platform-settings.js";
@@ -155,7 +157,9 @@ export function management(kernel: Kernel, prefs: Preferences, plugins: readonly
   const state = kernel.get(conversationStoreKey);
   const goals = kernel.has(goalsKey) ? kernel.get(goalsKey) : undefined;
   const reviewer = !runtime.startsWith("fake-") && kernel.has(assistantKey) ? kernel.get(assistantKey) : undefined;
+  const webhooks = kernel.has(webhookKey) ? kernel.get(webhookKey) : undefined;
   const body = skill(runtime, runtimeLayout(runtime, provider).instructionField, !!roles, plugins)
+    + (webhooks ? webhookSkill : "")
     + (reviewer ? '\n主人明确要求现在整理记忆时用 {"op":"reviewMemory"}。只确认已安排，用 status 查看进度。手动整理不换班，也不影响每日计划。Use reviewMemory for an immediate review without resetting sessions or changing the daily schedule. Check status for the result.' : "")
     + (goals ? '\n明确指定本机工作区相对文件和关键词时可用 {"op":"watch","file":"release.md","keyword":"stable"}。按 ID 暂停或恢复用 {"op":"watch","id":"g1","enabled":false} 或 true。' : "")
     + (host.autostart?.snapshot().supported ? '\n明确要求登录时自启动或关闭时用 {"op":"autostart","enabled":true} 或 false。' : "")
@@ -288,6 +292,9 @@ export function management(kernel: Kernel, prefs: Preferences, plugins: readonly
           : (en ? "Start at login" : "登录时自启动");
         return label + (en ? (enabled ? " enabled." : " disabled.") : (enabled ? "已开启。" : "已关闭。"));
       }
+      case "webhook":
+        if (!webhooks) throw new TypeError("Webhook unavailable");
+        return manageWebhook(webhooks, a, en);
       case "schedule": return changeSchedule(prefs, a, false, en);
       case "reviewMemory": {
         fields(a, []);
@@ -384,6 +391,7 @@ export function management(kernel: Kernel, prefs: Preferences, plugins: readonly
     ...(workspace && { workspace }),
     onboarding: () => bootstrapStep() !== undefined,
     bootstrapStep, bootstrapWorkerId, greeting,
+    ...(webhooks && { webhookSummary: () => webhookSummary(webhooks) }),
     paPrompt: () => prefs.active.paPrompt,
     shadowPrompt: () => prefs.active.shadowPrompt,
     instructions() {

@@ -2,7 +2,7 @@ import qrcode from "qrcode-generator";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, on, once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { type ConsoleAccess, requestOrigin } from "./access.js";
 export { ConsoleAccess } from "./access.js";
 import {
@@ -22,7 +22,7 @@ export interface WebMessage extends Omit<ChannelReply, "role"> {
   status: "received" | "sent" | "failed" | "pending";
   durationMs?: number;
   jobIds?: readonly string[];
-  kind?: "startup" | "dispatch" | "retry" | "report" | "schedule" | "reminder" | "system";
+  kind?: "startup" | "dispatch" | "retry" | "report" | "schedule" | "reminder" | "system" | "webhook";
   quiet?: boolean;
 }
 
@@ -37,6 +37,11 @@ interface Controls {
 }
 
 export interface Admin {
+  webhooks?: {
+    snapshot(): object;
+    manage(input: unknown): object;
+    handle(id: string, req: IncomingMessage, res: ServerResponse): Promise<void>;
+  };
   pack?: { names(): Record<string, string>; workerIds?(): string[]; pendingCount?(): number; club?(): object; snapshot(): object; act(input: unknown): Promise<object> };
   access?: ConsoleAccess;
   observation?: {
@@ -108,7 +113,7 @@ const assets = new Map<string, readonly [string, string]>([
   ["/app.js", ["app.js", "text/javascript"] as const],
   ["/style.css", ["style.css", "text/css"] as const],
 ]);
-for (const name of ["admin", "memory", "pack", "panels", "prompts", "schedules", "studio", "crew", "club", "club-trace", "club-views", "shadow-chat", "channels"]) {
+for (const name of ["admin", "memory", "pack", "panels", "prompts", "schedules", "webhooks", "studio", "crew", "club", "club-trace", "club-views", "shadow-chat", "channels"]) {
   assets.set(`/${name}.js`, [`${name}.js`, "text/javascript"]);
   assets.set(`/${name}.css`, [`${name}.css`, "text/css"]);
 }
@@ -169,7 +174,10 @@ export const webPlugin = definePlugin({
       res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       res.setHeader("X-Content-Type-Options", "nosniff");
       const access = admin?.access;
-      const origin = requestOrigin(req, boundPort, access);
+      // Only this exact POST endpoint authenticates the provider independently.
+      // Never normalize an untrusted path into an exception for console routes.
+      const hook = req.method === "POST" && /^\/webhooks\/([a-f0-9]{32})$/.exec(req.url ?? "");
+      const origin = requestOrigin(req, boundPort, access, !!hook);
       if (!origin || !req.url?.startsWith("/") || req.url.startsWith("//")) {
         res.writeHead(403, { "Content-Type": "application/json" }).end("{}");
         return;
@@ -178,6 +186,10 @@ export const webPlugin = definePlugin({
         const url = new URL(req.url, origin);
         if (url.origin !== origin) { res.writeHead(403).end(); return; }
         const path = url.pathname;
+        if (hook) {
+          if (!admin?.webhooks || service.stopping) { res.writeHead(404).end(); return; }
+          return await admin.webhooks.handle(hook[1]!, req, res);
+        }
         const session = access?.session(req, origin, boundPort);
         if (access && req.method === "POST" && (path === "/api/login" || path === "/api/logout")) {
           res.setHeader("Content-Type", "application/json");
@@ -263,6 +275,10 @@ export const webPlugin = definePlugin({
           }
           return;
         }
+        if (req.method === "GET" && path === "/api/webhooks" && admin?.webhooks) {
+          res.end(JSON.stringify(admin.webhooks.snapshot()));
+          return;
+        }
         if (req.method === "GET" && path === "/api/settings" && admin) {
           res.end(JSON.stringify(admin.read()));
           return;
@@ -271,7 +287,7 @@ export const webPlugin = definePlugin({
           res.end(JSON.stringify(controls.memory.list()));
           return;
         }
-        if (req.method === "POST" && ["/api/messages", "/api/mesh", "/api/pack", "/api/directories", "/api/wechat", "/api/settings", "/api/schedules", "/api/updates", "/api/autostart", "/api/apply", "/api/stop", "/api/observation", "/api/session", "/api/memory", "/api/memory/review", "/api/debug"].includes(path)) {
+        if (req.method === "POST" && ["/api/messages", "/api/webhooks", "/api/mesh", "/api/pack", "/api/directories", "/api/wechat", "/api/settings", "/api/schedules", "/api/updates", "/api/autostart", "/api/apply", "/api/stop", "/api/observation", "/api/session", "/api/memory", "/api/memory/review", "/api/debug"].includes(path)) {
           if (req.headers["content-type"]?.split(";")[0] !== "application/json") throw new TypeError();
           const settings = path === "/api/settings";
           const limit = settings ? 1024 * 1024 : 64_000;
@@ -307,6 +323,15 @@ export const webPlugin = definePlugin({
             return;
           }
           if (service.stopping) { res.writeHead(409).end(JSON.stringify({ error: "服务正在停止。" })); return; }
+          if (path === "/api/webhooks") {
+            if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
+            if (!admin?.webhooks) { res.writeHead(404).end("{}"); return; }
+            try { res.end(JSON.stringify(admin.webhooks.manage(input))); }
+            catch (error) {
+              res.writeHead(400).end(JSON.stringify({ error: error instanceof TypeError ? error.message : "Webhook unavailable / Webhook 不可用" }));
+            }
+            return;
+          }
           if ((path === "/api/mesh" || path === "/api/pack")) {
             if (req.headers.origin !== origin || url.search) { res.writeHead(403).end("{}"); return; }
             if (!admin?.pack) { res.writeHead(404).end("{}"); return; }

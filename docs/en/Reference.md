@@ -1,16 +1,16 @@
 # Pasa reference
 
-[Back to README](../../README.md) · [简体中文](../Reference.md)
+[Back to README](../../README.md) · [v0.3.0](Release-Notes-0.3.0.md) · [简体中文](../Reference.md)
 
-[Offline installation](#offline-installation) · [Run from source](#run-from-source) · [Updates](#update-pasa-through-npm) · [Commands](#chat-commands) · [Web console](#web-console) · [Recovery](#state-and-recovery) · [PA protocol](#pa-reply-protocol-v2) · [Development](#local-development) · [Plugins](#write-a-plugin)
+[Offline installation](#offline-installation) · [Run from source](#run-from-source) · [Updates](#update-pasa-through-npm) · [Commands](#chat-commands) · [Web console](#web-console) · [Webhooks](Webhooks.md) · [Recovery](#state-and-recovery) · [PA protocol](#pa-reply-protocol-v2) · [Development](#local-development) · [Plugins](#write-a-plugin)
 
 ## Offline installation
 
-Download [pasa-cli-0.2.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.2.0/pasa-cli-0.2.0.tgz) from GitHub Releases. Open a terminal in the download folder. The archive bundles its runtime dependencies, so you can install and try it offline.
+Download [pasa-cli-0.3.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.3.0/pasa-cli-0.3.0.tgz) from GitHub Releases. Open a terminal in the download folder. The archive bundles its runtime dependencies, so you can install and try it offline.
 
 ```sh
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.2.0.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.3.0.tgz
 export PATH="$prefix/bin:$PATH"
 pasa --version
 pasa --demo
@@ -156,7 +156,9 @@ On a persistent macOS or Linux instance, open [Settings → Local observation](H
 
 In **Pasa Club → Local sessions**, select a runtime to see read-only conversations and traces across repositories. Pasa keeps new prompts, final replies and step metadata locally for seven days. It skips Pasa-managed sessions and does not scan history. Switching off removes this instance’s registration and hides the records.
 
-Shadow heartbeats can use a snapshot of active jobs. Customize patrols through instructions. Arbitrary scheduled scripts and Webhook dispatch remain unavailable. Executor plugins can implement approvals.
+Shadow heartbeats can use a snapshot of active jobs. Customize patrols through instructions. Arbitrary scheduled scripts remain unavailable. Executor plugins can implement approvals.
+
+**Tasks → [Webhook](Webhooks.md)** accepts an authenticated POST or a signed GitHub Actions failure. PA can answer directly or delegate one read-only job to the selected Worker. Follow the event ID to its trace. To expose just one webhook, use the [single-path proxy example](Webhooks.md#https-for-one-webhook).
 
 ## State and recovery
 
@@ -238,6 +240,7 @@ The demos print `echo: Hello, Pasa.` and `stream: HELLO, PASA.` respectively. Su
 | `@pasa/runtime-fake-echo`, `@pasa/runtime-fake-stream` | Interchangeable test runtimes. The stream variant supports chunks, interruption and in-process resume handles |
 | `@pasa/runtime-claude`, `@pasa/runtime-deepseek` | Claude Code and DeepSeek Harness adapters sharing `runtime-process` for subprocess management |
 | `@pasa/channel-web`, `@pasa/channels-im` | Local console and private chat connections |
+| `@pasa/channel-webhook` | Webhook authentication, event storage, deduplication and recovery |
 | `@pasa/observer-hooks`, `@pasa/shadow-goals` | Authorized local events and ongoing file watches |
 | `@pasa/cli` | Plugin catalog, interactive CLI and single-turn demos |
 | `@pasa/testkit` | Reusable runtime contract tests |

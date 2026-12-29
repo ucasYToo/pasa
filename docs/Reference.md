@@ -1,16 +1,16 @@
 # Pasa 使用与开发参考
 
-[返回首页](../README.zh-CN.md) · [English](en/Reference.md)
+[返回首页](../README.zh-CN.md) · [v0.3.0](Release-Notes-0.3.0.md) · [English](en/Reference.md)
 
-[离线安装](#离线安装) · [从源码运行](#从源码运行) · [更新](#通过-npm-更新-pasa) · [对话命令](#对话命令) · [Web 后台](#web-后台) · [恢复](#状态与恢复) · [PA 协议](#pa-回复协议-v2) · [本地开发](#本地开发) · [插件](#编写插件)
+[离线安装](#离线安装) · [从源码运行](#从源码运行) · [更新](#通过-npm-更新-pasa) · [对话命令](#对话命令) · [Web 后台](#web-后台) · [Webhook](Webhooks.md) · [恢复](#状态与恢复) · [PA 协议](#pa-回复协议-v2) · [本地开发](#本地开发) · [插件](#编写插件)
 
 ## 离线安装
 
-从 GitHub Releases 下载 [pasa-cli-0.2.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.2.0/pasa-cli-0.2.0.tgz)。在安装包所在目录打开终端。包内包含运行依赖，下载后即可离线安装和试用。
+从 GitHub Releases 下载 [pasa-cli-0.3.0.tgz](https://github.com/ucasYToo/pasa/releases/download/v0.3.0/pasa-cli-0.3.0.tgz)。在安装包所在目录打开终端。包内包含运行依赖，下载后即可离线安装和试用。
 
 ```sh
 prefix="$HOME/.local/pasa"
-npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.2.0.tgz
+npm install --offline --ignore-scripts --global --prefix "$prefix" ./pasa-cli-0.3.0.tgz
 export PATH="$prefix/bin:$PATH"
 pasa --version
 pasa --demo
@@ -158,7 +158,9 @@ pasa.example.com {
 
 在 **Pasa Club → 本地会话** 选择运行时，即可查看不同仓库的只读对话和轨迹。新收到的用户输入、最终回复和步骤元数据在本机保留 7 天。Pasa 跳过自己托管的会话，不扫描历史。关闭后移除本实例的注册并隐藏记录。
 
-影子心跳可使用在办任务快照，个性化巡查内容通过指令设置。任意脚本定时执行和 Webhook 派活未开放。审批可由执行器插件提供。
+影子心跳可使用在办任务快照，个性化巡查内容通过指令设置。任意脚本定时执行未开放。审批可由执行器插件提供。
+
+「任务中心 → [Webhook](Webhooks.md)」可接收带密钥的 POST 请求或经签名的 GitHub Actions 失败事件。PA 可以直答，或把一项只读任务交给选定的 Worker。按事件编号可查看轨迹。仅开放一条 Webhook 路径时，参考[单路径反代示例](Webhooks.md#只为一条-webhook-开放-https)。
 
 ## 状态与恢复
 
@@ -240,6 +242,7 @@ npm run demo -- examples/stream.json "Hello, Pasa."
 | `@pasa/runtime-fake-echo`、`@pasa/runtime-fake-stream` | 两个可替换的运行时插件。后者还支持分块、中断和进程内恢复句柄 |
 | `@pasa/runtime-claude`、`@pasa/runtime-deepseek` | 分别适配 Claude Code 和 DeepSeek Harness，共用 `runtime-process` 管理子进程 |
 | `@pasa/channel-web`、`@pasa/channels-im` | 本机控制台、单人私聊渠道 |
+| `@pasa/channel-webhook` | Webhook 鉴权、事件存储、去重与恢复 |
 | `@pasa/observer-hooks`、`@pasa/shadow-goals` | 授权的本地事件采集和持续文件关注 |
 | `@pasa/cli` | 组装插件目录，提供交互和单轮 demo 入口 |
 | `@pasa/testkit` | 可复用的运行时契约测试 |

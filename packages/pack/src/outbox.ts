@@ -70,7 +70,7 @@ export class Outbox {
     check(link.kind === "peer", "conflict");
     const target: Peer = JSON.parse(String(link.value));
     const job = task.jobId && this.jobs.get(task.jobId);
-    check(job && !job.externalSource && !job.key?.startsWith("mesh:") && job.status === "running" &&
+    check(job && !job.externalSource && !job.key?.startsWith("mesh:") && !job.key?.startsWith("webhook:") && job.status === "running" &&
       job.traceId === task.traceId && job.id === task.jobId && job.goal === goal &&
       job.workerId === target.workerId && target.workerId === "pack." + target.id &&
       task.direction === "out" && task.key === key(job) && this.db.matches(task.key, digest(goal)) &&
@@ -173,6 +173,7 @@ function guidance(peer: Peer) {
 export function router(local: JobExecutor, mesh: MeshAccess, current: () => { db: Ledger; outbox: Outbox } | undefined): JobExecutor {
   return {
     ...local, mesh,
+    webhookWorkers: () => local.webhookWorkers?.() ?? [],
     get workers() {
       const service = current();
       const peers = service?.db.list("peer").filter(p => service.outbox.available(p)) ?? [];
@@ -201,11 +202,18 @@ export function router(local: JobExecutor, mesh: MeshAccess, current: () => { db
     },
     cancel(job) {
       if (!remote(job.workerId)) return local.cancel?.(job);
+      if (job.externalSource || job.key?.startsWith("webhook:")) return;
       const service = current();
       const task = service?.db.task(key(job));
       if (service && task) service.outbox.cancel(task);
     },
     async execute(job, signal, bind) {
+      if (job.externalSource?.kind === "webhook" || job.key?.startsWith("webhook:")) {
+        check(job.externalSource?.kind === "webhook" && job.key === "webhook:" + job.externalSource.requestId &&
+          job.permission === "readOnly" && job.checkMeshRead && job.workerId && !remote(job.workerId) &&
+          local.webhookWorkers?.().includes(job.workerId), "denied");
+        return local.execute(job, signal, bind);
+      }
       if (job.externalSource) return mesh.execute(job, signal, bind);
       check(!job.key?.startsWith("mesh:"), "denied");
       if (!remote(job.workerId)) return local.execute(job, signal, bind);

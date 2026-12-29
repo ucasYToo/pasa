@@ -58,6 +58,7 @@ function preview(turn: RuntimeTurn, lookup = false): RuntimeEvent | undefined {
   }
   if (turn.text.startsWith("{")) {
     const data = JSON.parse(turn.text);
+    if (actor === "pa" && data.webhook) return fakeDecision(turn);
     if (actor === "pa" && data.mesh?.phase) return fakeDecision(turn, consult);
     if (typeof data?.goal === "string") {
       const count = itemCount(data.goal);

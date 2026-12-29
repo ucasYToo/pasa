@@ -19,7 +19,7 @@ export interface WebAccessOptions {
 
 // Local mode retains its exact Host check. A password-protected proxy must
 // preserve the configured public Host. Never infer trust from forwarded headers.
-export function requestOrigin(req: IncomingMessage, port: number, access?: ConsoleAccess) {
+export function requestOrigin(req: IncomingMessage, port: number, access?: ConsoleAccess, provider = false) {
   const { host, origin } = req.headers;
   if (!host) return;
   const expected = access?.origin || "http://" + host;
@@ -34,7 +34,7 @@ export function requestOrigin(req: IncomingMessage, port: number, access?: Conso
     } catch { return; }
   }
   if (origin !== undefined && origin !== expected) return;
-  if (access && req.method === "POST" && !origin) return;
+  if (access && req.method === "POST" && !origin && !provider) return;
   return expected;
 }
 

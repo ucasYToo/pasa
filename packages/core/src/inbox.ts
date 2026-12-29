@@ -33,7 +33,7 @@ export function shadowResponse(kind: ShadowTurn["kind"], text: string, note = ""
 interface PAInput {
   traceId: string;
   spanId: string;
-  kind: "schedule" | "brief" | "mesh";
+  kind: "schedule" | "brief" | "mesh" | "webhook";
   mesh?: {
     requestId: string;
     nodeId?: string;

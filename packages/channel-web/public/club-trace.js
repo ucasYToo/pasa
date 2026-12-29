@@ -87,6 +87,7 @@ function project(job, records, index) {
   const report = last("job.report"), delivery = last("delivery")?.last;
   if (job.report || report) {
     const state = !job.report ? phases[report.last.phase] : job.report.quiet ? tr("静默 · 未通知", "Quiet · No notification")
+      : job.externalSource?.kind === "webhook" ? tr("已汇总 · 去 Webhook 查看处理状态", "Prepared · See Webhook events")
       : job.externalSource ? tr("已汇总 · 去 Mesh 核对外发", "Prepared · Check release in Mesh")
       : measured(job.deliveredAt) ? tr("已送达", "Delivered") : delivery?.phase === "failed" ? tr("交付失败", "Delivery failed") : tr("待交付", "Awaiting delivery");
     add("report", tr("PA 回报", "PA report"), job.report?.text || "", report, {
